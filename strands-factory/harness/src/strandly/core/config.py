@@ -65,6 +65,10 @@ GITHUB_THROTTLE_LIMIT = "STRANDLY_GITHUB_THROTTLE_LIMIT"
 # and its harness effort. Unset ⇒ the harness default model and ``constants.EFFORT_DEFAULT``.
 MODEL = "STRANDLY_MODEL"
 EFFORT = "STRANDLY_EFFORT"
+# An optional search MCP server behind AWS IAM auth (an AgentCore Gateway). Set, its tools replace
+# the harness's built-in `web_search`; requests are SigV4-signed for SEARCH_MCP_REGION.
+SEARCH_MCP_URL = "STRANDLY_SEARCH_MCP_URL"
+SEARCH_MCP_REGION = "STRANDLY_SEARCH_MCP_REGION"
 # Durable run-ledger: a DynamoDB table that each deployed run is written through to (one row per
 # invocation). Optional; when unset the deployed runtime keeps only its in-memory poll store.
 RUN_LEDGER_TABLE = "STRANDLY_RUN_LEDGER_TABLE"
@@ -317,6 +321,15 @@ class Config:
         if not profile and not region:
             return None
         return _session(profile, region)
+
+    @property
+    def search_mcp_url(self) -> str | None:
+        return self.get(SEARCH_MCP_URL)
+
+    @property
+    def search_mcp_region(self) -> str | None:
+        """The region to sign search MCP requests for (the gateway's, not the deployment's)."""
+        return self.get(SEARCH_MCP_REGION) or self.aws_region
 
     # ---- capability gates (a capability is on only when its secret is present) -----
 

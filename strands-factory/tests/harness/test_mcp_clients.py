@@ -308,3 +308,42 @@ def test_loading_the_docs_server_leaves_the_root_logger_alone(monkeypatch):
     assert server is sys.modules["strands_mcp_server.server"].mcp
     assert root.handlers == []
     assert root.level == logging.WARNING
+
+
+_SEARCH_CFG = {"STRANDLY_SEARCH_MCP_URL": "https://gw.example/mcp", "STRANDLY_SEARCH_MCP_REGION": "us-east-1"}
+
+
+def test_search_mcp_client_is_added_when_configured():
+    from strandly import mcp_clients as mod
+
+    with patch.object(mod, "_resolve_uv", return_value=None), patch.object(mod, "_load_docs_server", return_value=None), patch.object(mod, "_search_client") as search:
+        clients = mod.build_mcp_clients(_cfg(**_SEARCH_CFG))
+    search.assert_called_once_with("https://gw.example/mcp", "us-east-1")
+    assert clients == [search.return_value]
+
+
+def test_search_mcp_client_signs_with_sigv4_under_the_web_prefix():
+    from strandly import mcp_clients as mod
+    from strandly.core.sigv4_httpx import SigV4HttpxAuth
+
+    with patch("strands.tools.mcp.MCPClient") as mcp_client, patch("strands.tools.mcp._compat.streamable_http_transport") as http:
+        mod._search_client("https://gw.example/mcp", "us-east-1")
+        (transport,), kwargs = mcp_client.call_args
+        transport()
+    assert kwargs["prefix"] == "web" and kwargs["continue_on_error"] is True
+    (url,), http_kwargs = http.call_args
+    auth = http_kwargs["auth"]
+    assert url == "https://gw.example/mcp" and "headers" not in http_kwargs
+    assert isinstance(auth, SigV4HttpxAuth) and (auth._service, auth._region) == ("bedrock-agentcore", "us-east-1")
+
+
+def test_sigv4_auth_signs_the_request():
+    import httpx
+
+    from strandly.core.sigv4_httpx import SigV4HttpxAuth
+
+    request = httpx.Request("POST", "https://gw.example/mcp", content=b"{}")
+    with patch.dict(os.environ, {"AWS_ACCESS_KEY_ID": "AKIDEXAMPLE", "AWS_SECRET_ACCESS_KEY": "secret"}):
+        signed = next(SigV4HttpxAuth("bedrock-agentcore", "us-east-1").auth_flow(request))
+    assert signed.headers["Authorization"].startswith("AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/")
+    assert "/us-east-1/bedrock-agentcore/aws4_request" in signed.headers["Authorization"]

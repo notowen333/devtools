@@ -314,3 +314,13 @@ def test_user_text_offload_tokens_default_override_and_bad_values():
     # Not a number, or at/below the 4k preview the SDK cuts to: the default.
     for bad in ("lots", "4000", "-1"):
         assert Config(values={key: bad}).user_text_offload_tokens == default
+
+
+def test_search_mcp_is_off_by_default():
+    assert _cfg().search_mcp_url is None
+
+
+def test_search_mcp_region_prefers_its_own_over_the_deployment_region():
+    assert _cfg(STRANDLY_SEARCH_MCP_REGION="us-east-1").search_mcp_region == "us-east-1"
+    assert _cfg(AWS_REGION="us-west-2").search_mcp_region == "us-west-2"
+    assert _cfg(STRANDLY_SEARCH_MCP_REGION="us-east-1", AWS_REGION="us-west-2").search_mcp_region == "us-east-1"

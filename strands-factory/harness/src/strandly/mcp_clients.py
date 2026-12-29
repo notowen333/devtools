@@ -2,7 +2,8 @@
 
 The Strands docs MCP (``strands-agents-mcp-server``, locked in the ``mcp`` extra) runs in-process
 over memory streams; ``uv tool run`` at ``DOCS_MCP_REQUIREMENT`` launches it when it is not
-installed. The SDK starts it when the agent is built, so a server that fails to start is skipped
+installed. An optional search MCP (``STRANDLY_SEARCH_MCP_URL``, SigV4-signed) replaces the built-in
+``web_search``. The SDK starts each when the agent is built, so a server that fails to start is skipped
 rather than failing the build.
 """
 
@@ -26,6 +27,8 @@ from strandly.core.config import Config
 logger = logging.getLogger(__name__)
 
 DOCS_MCP_COMMAND = "strands-agents-mcp-server"
+# The search MCP's tools are named `web_<tool>`.
+SEARCH_MCP_PREFIX = "web"
 DOCS_MCP_MODULE = "strands_mcp_server"
 # The uvx fallback's pin. uv.lock pins the installed server; a test keeps the two equal, so local
 # dev without the `mcp` extra runs the same release as the runtime, never "latest".
@@ -229,6 +232,26 @@ def _in_process_client(server: Any, *, prefix: str) -> Any:
     return client
 
 
+def _search_client(url: str, region: str) -> Any:
+    """The search MCP client: Streamable HTTP, each request SigV4-signed for ``region``."""
+    from strands.tools.mcp import MCPClient
+
+    # The SDK's transport over either ``mcp`` major; it adapts an ``httpx.Auth`` on 2.x.
+    from strands.tools.mcp._compat import streamable_http_transport
+
+    from strandly.core.sigv4_httpx import SigV4HttpxAuth
+
+    auth = SigV4HttpxAuth(service="bedrock-agentcore", region=region)
+    client = MCPClient(
+        lambda: streamable_http_transport(url, auth=auth),
+        prefix=SEARCH_MCP_PREFIX,
+        continue_on_error=True,
+        application_name=SEARCH_MCP_PREFIX,
+    )
+    _CLIENT_PREFIXES[client] = SEARCH_MCP_PREFIX
+    return client
+
+
 def _docs_client() -> Any | None:
     """The docs MCP client: the installed server in-process, else ``uv tool run``, else ``None``."""
     server = _load_docs_server()
@@ -259,7 +282,7 @@ def _docs_client() -> Any | None:
 
 
 def build_mcp_clients(config: Config) -> list[Any]:
-    """Build the MCP clients for this run (the strands-agents docs MCP).
+    """Build the MCP clients for this run: the strands-agents docs MCP, and the search MCP when set.
 
     The SDK *eagerly starts* each MCP client when the agent is constructed. The docs MCP is a locked
     dependency (the ``mcp`` extra) served in-process, so a cold start spawns and installs nothing:
@@ -281,11 +304,15 @@ def build_mcp_clients(config: Config) -> list[Any]:
     # whole run with it and leaves NO error behind. A concurrent-subagent hang was diagnosed here purely
     # from *absent* lines. Paired start/finish counts are what answer "which of the N builds didn't
     # return?" — keep both, and keep them at INFO so they survive in prod.
-    logger.info("building MCP clients")
+    logger.info("building MCP clients (search_mcp=%s)", bool(config.search_mcp_url))
     clients: list[Any] = []
     docs = _docs_client()
     if docs is not None:
         clients.append(docs)
+    if config.search_mcp_url and config.search_mcp_region:
+        clients.append(_search_client(config.search_mcp_url, config.search_mcp_region))
+    elif config.search_mcp_url:
+        logger.warning("search MCP skipped: no region to sign for (set STRANDLY_SEARCH_MCP_REGION)")
     # The paired finish line. Its absence is the whole diagnostic: a build that started and never
     # returned is what a wedged fan-out looks like from the outside.
     logger.info("built %d MCP client(s)", len(clients))

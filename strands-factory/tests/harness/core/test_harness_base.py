@@ -141,6 +141,17 @@ async def test_web_search_is_left_out_for_a_model_without_search(fake_model, tmp
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("spawn_depth", [0, 1])
+async def test_a_search_mcp_replaces_web_search(tmp_path, monkeypatch, spawn_depth):
+    # One search source: a configured search MCP's tools stand in for the built-in web_search.
+    monkeypatch.setattr("strandly.mcp_clients.build_mcp_clients", lambda config: [])
+    config = Config(values={"STRANDLY_SEARCH_MCP_URL": "https://gw.example/mcp", "STRANDLY_SEARCH_MCP_REGION": "us-east-1"})
+    agent = await build_agent(config, RuntimeContext(cwd=str(tmp_path)), model=BEDROCK_MODEL, spawn_depth=spawn_depth)
+    assert "web_search" not in agent.tool_names
+    assert "web_fetch" in agent.tool_names
+
+
+@pytest.mark.asyncio
 async def test_harness_sugar_does_not_leak_into_a_strandly_agent(fake_model, tmp_path, monkeypatch):
     # Every one of these is ON by default in create_harness and would silently change a deployed
     # run: a file session under ./.agent/sessions (fresh random id, so nothing would resume), the
