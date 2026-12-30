@@ -21,9 +21,10 @@ from botocore.config import Config as BotoConfig
 from botocore.exceptions import ClientError, NoCredentialsError
 from strands.tools.decorator import tool
 
+from strandly.core.constants import WEB_SEARCH_TOOL_NAME
+
 logger = logging.getLogger(__name__)
 
-WEB_SEARCH_TOOL_NAME = "web_search"
 _AGENTCORE_WEB_SEARCH_ID = "web-search.v1"  # mirrors strands_harness.tools.web_search
 _PERPLEXITY_URL = "https://api.perplexity.ai/search"
 _TIMEOUT_SECONDS = 30
