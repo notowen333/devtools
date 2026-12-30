@@ -193,3 +193,8 @@ def test_results_past_the_requested_count_get_short_excerpts():
         True,
     ]
     assert all(f"https://e.com/{i}" in "\n".join(lines) for i in range(4))
+
+
+def test_the_description_says_excerpts_are_previews():
+    tool = ws.make_web_search("key", indexes=(_Index("a", []), _Index("p", [])))
+    assert "open the page with web_fetch" in tool.tool_spec["description"]

@@ -235,7 +235,8 @@ def make_web_search(perplexity_api_key: str, *, indexes: tuple[Any, Any] | None 
         """Search the web and return the top results as numbered sources with a short excerpt each.
 
         Each search runs on two independent web indexes; their results are merged into one list with
-        repeated links removed.
+        repeated links removed. Each excerpt is a short preview; open the page with web_fetch to read
+        what it says.
 
         Args:
             query: What to search for. A descriptive sentence works better than bare keywords.
