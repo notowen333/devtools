@@ -31,6 +31,7 @@ from strandly.core.constants import (
     SUBAGENT_MAX_DEPTH,
     UNSCOPED_BUILTIN_TOOLS,
     WEB_FETCH_MODEL,
+    WEB_SEARCH_TOOL_NAME,
 )
 from strandly.core.context import RuntimeContext
 from strandly.core.prompt.compose import compose
@@ -312,7 +313,7 @@ def _model_settings(model: Any) -> tuple[str, str]:
 
 
 def _context_manager(user_text_threshold: int = CONTEXT_USER_TEXT_THRESHOLD_TOKENS) -> Any:
-    """The SDK's ``"auto"`` pipeline, except ``skills`` results are never truncated.
+    """The SDK's ``"auto"`` pipeline, except ``skills`` and ``web_search`` results are never truncated.
 
     Tool results over the threshold are cut to a preview as they land, as is a user text block over
     ``user_text_threshold``, then the conversation is summarized at high utilization. A
@@ -323,7 +324,10 @@ def _context_manager(user_text_threshold: int = CONTEXT_USER_TEXT_THRESHOLD_TOKE
     return ContextManager(
         strategies=[
             Offload.truncate(
-                [f"!tool::{SKILLS_TOOL_NAME}"], {"preview_tokens": CONTEXT_TRUNCATE_PREVIEW_TOKENS}
+                # web_search output is bounded (at most 20 results of 500 characters), and a preview
+                # would hide the middle of a merged list.
+                [f"!tool::{SKILLS_TOOL_NAME}", f"!tool::{WEB_SEARCH_TOOL_NAME}"],
+                {"preview_tokens": CONTEXT_TRUNCATE_PREVIEW_TOKENS},
             ).when(block_threshold=CONTEXT_TRUNCATE_THRESHOLD_TOKENS),
             Offload.truncate(
                 "user_text", {"preview_tokens": CONTEXT_USER_TEXT_PREVIEW_TOKENS}
