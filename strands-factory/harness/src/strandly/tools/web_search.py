@@ -29,6 +29,9 @@ _PERPLEXITY_URL = "https://api.perplexity.ai/search"
 _TIMEOUT_SECONDS = 30
 _MAX_RESULTS = 10
 _SNIPPET_CHARS = 500  # the harness tool's excerpt length, so both indexes read alike
+# Past the first max_results entries, excerpts shrink so the list carries about the harness
+# tool's amount of excerpt text while keeping every link.
+_TAIL_SNIPPET_CHARS = 150
 
 
 class SearchResult(TypedDict):
@@ -85,15 +88,26 @@ def _padded(results: list[SearchResult], other: int) -> list[SearchResult | None
     return [*results, *([None] * max(0, other - len(results)))]
 
 
-def format_results(results: list[SearchResult], note: str | None = None) -> str:
-    """The harness tool's ``Sources:`` list, headed to say it comes from two indexes."""
+def format_results(
+    results: list[SearchResult], note: str | None = None, *, full: int | None = None
+) -> str:
+    """The harness tool's ``Sources:`` list, headed to say it comes from two indexes.
+
+    Args:
+        results: The merged results, best first.
+        note: A line to add after the list.
+        full: How many leading results keep their whole excerpt; the rest get a short one.
+    """
     if not results:
         return "No results." + (f" {note}" if note else "")
     lines = ["Sources (from two search indexes):"]
     for number, result in enumerate(results, 1):
         lines.append(f"{number}. {_clean(result['title'])} — {result['url']}")
-        if result["snippet"]:
-            lines.append(f"   {result['snippet']}")
+        snippet = result["snippet"]
+        if full is not None and number > full:
+            snippet = _clean(snippet, _TAIL_SNIPPET_CHARS)
+        if snippet:
+            lines.append(f"   {snippet}")
     if note:
         lines.append(note)
     return "\n".join(lines)
@@ -245,6 +259,6 @@ def make_web_search(perplexity_api_key: str, *, indexes: tuple[Any, Any] | None 
         note = None
         if first is None or second is None:
             note = "(One of the two search indexes failed for this search; these results are from the other.)"
-        return format_results(merged, note)
+        return format_results(merged, note, full=count)
 
     return web_search

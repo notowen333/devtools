@@ -180,3 +180,16 @@ async def test_the_merged_web_search_survives_a_subagent_scope(tmp_path):
         "two independent web indexes"
         in agent.tool_registry.registry["web_search"].tool_spec["description"]
     )
+
+
+def test_results_past_the_requested_count_get_short_excerpts():
+    results = [_r(f"https://e.com/{i}", snippet="x" * 400) for i in range(4)]
+    lines = ws.format_results(results, full=2).splitlines()
+    excerpts = [line for line in lines if line.startswith("   ")]
+    assert [len(e.strip()) <= ws._TAIL_SNIPPET_CHARS + 1 for e in excerpts] == [
+        False,
+        False,
+        True,
+        True,
+    ]
+    assert all(f"https://e.com/{i}" in "\n".join(lines) for i in range(4))
