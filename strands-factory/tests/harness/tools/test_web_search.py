@@ -212,3 +212,19 @@ async def test_short_tail_is_opt_in(short_tail):
         short_tail,
         short_tail,
     ]
+
+
+def test_agentcore_retries_throttling_with_backoff(monkeypatch):
+    seen = {}
+
+    class _Session:
+        region_name = "us-west-2"
+
+        def client(self, name, **kwargs):
+            seen.update(kwargs)
+            raise RuntimeError("stop")
+
+    monkeypatch.setattr(ws.boto3, "Session", _Session)
+    with pytest.raises(RuntimeError):
+        ws._AgentCore()._search("q", 1)
+    assert seen["config"].retries == {"total_max_attempts": 6, "mode": "adaptive"}

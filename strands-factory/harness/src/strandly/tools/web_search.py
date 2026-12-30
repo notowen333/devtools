@@ -134,7 +134,9 @@ class _AgentCore:
                     config=BotoConfig(
                         connect_timeout=10,
                         read_timeout=_TIMEOUT_SECONDS,
-                        retries={"total_max_attempts": 2, "mode": "standard"},
+                        # InvokeWebSearch allows 10 requests/second per account; searches batched
+                        # from code burst past it, so throttled calls back off and retry.
+                        retries={"total_max_attempts": 6, "mode": "adaptive"},
                     ),
                 )
         try:
