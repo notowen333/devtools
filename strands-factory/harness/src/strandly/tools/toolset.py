@@ -30,6 +30,9 @@ if TYPE_CHECKING:
     from strandly.core.context import RuntimeContext
 
 
+_SHORT_TAIL_SESSION_PREFIX = "eval-search-w-p-tail-"
+
+
 def build_tools(
     config: Config,
     ctx: RuntimeContext,
@@ -62,7 +65,10 @@ def build_tools(
     if config.perplexity_api_key:
         from strandly.tools.web_search import make_web_search
 
-        tools.append(make_web_search(config.perplexity_api_key))
+        # Experiment only: the search eval's short-tail arm names its sessions with this prefix, so
+        # one deployment serves both of its arms.
+        short_tail = (ctx.session_id or "").startswith(_SHORT_TAIL_SESSION_PREFIX)
+        tools.append(make_web_search(config.perplexity_api_key, short_tail=short_tail))
 
     # GitHub — only when a token is configured. `use_github` is universal GraphQL access and the
     # only on-demand GitHub surface. GitHub *thread* enrichment for issue/PR/discussion URLs is
@@ -82,8 +88,10 @@ def build_tools(
     # channel, whatever its payload carries: it posts only to the home channel.
     reply_channel = ctx.slack_channel_id
     allowed_channels = config.slack.allowed_channels
-    if reply_channel and reply_channel != home_channel and (
-        scheduled or not (reply_channel.startswith("D") or reply_channel in allowed_channels)
+    if (
+        reply_channel
+        and reply_channel != home_channel
+        and (scheduled or not (reply_channel.startswith("D") or reply_channel in allowed_channels))
     ):
         reply_channel = None
     if config.slack_enabled and (reply_channel or home_channel) and allowed("use_slack"):
@@ -166,7 +174,9 @@ def build_tools(
                 make_notify_team(
                     config.slack,
                     home_channel=home_channel,
-                    ledger_table=ledger_table_factory(config) if config.run_ledger_enabled else None,
+                    ledger_table=ledger_table_factory(config)
+                    if config.run_ledger_enabled
+                    else None,
                 )
             )
 
@@ -180,7 +190,9 @@ def build_tools(
     if config.run_ledger_enabled and allowed("sessions"):
         from strandly.tools.sessions import build_sessions_tool
 
-        tools.append(build_sessions_tool(config, invoker, actions_schedule_repositories=actions_repositories))
+        tools.append(
+            build_sessions_tool(config, invoker, actions_schedule_repositories=actions_repositories)
+        )
 
     if spawn_depth < SUBAGENT_MAX_DEPTH and allowed(SUBAGENT_TOOL_NAME):
         tools.append(

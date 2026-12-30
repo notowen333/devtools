@@ -51,7 +51,11 @@ def ledger_table_factory(config: Config) -> Callable[[], Any]:
         if "table" not in cache:
             import boto3
 
-            session = boto3.Session(region_name=config.aws_region) if config.aws_region else boto3.Session()
+            session = (
+                boto3.Session(region_name=config.aws_region)
+                if config.aws_region
+                else boto3.Session()
+            )
             cache["table"] = session.resource("dynamodb").Table(config.run_ledger_table or "")
         return cache["table"]
 
@@ -64,7 +68,9 @@ def make_session_title_tool(ctx: RuntimeContext, table: Callable[[], Any]) -> An
 
     @tool(name=SESSION_TITLE_TOOL_NAME, context=True)
     def set_session_title(
-        title: str, tool_context: ToolContext, replace_user_title: bool = False,
+        title: str,
+        tool_context: ToolContext,
+        replace_user_title: bool = False,
     ) -> dict[str, Any]:
         """Set or replace the title of this conversation, shown in the session list.
 
@@ -99,12 +105,18 @@ def make_session_title_tool(ctx: RuntimeContext, table: Callable[[], Any]) -> An
         # The run's bound person, as the dashboard records it on a rename.
         person = current.person if isinstance(current, RuntimeContext) else None
         if person is not None:
-            item["person"] = f"github:{person.github}" if person.github else f"person:{person.person_id}"
-        kwargs: dict[str, Any] = {} if replace_user_title else {
-            "ConditionExpression": "attribute_not_exists(#title) OR NOT begins_with(#by, :person)",
-            "ExpressionAttributeNames": {"#title": "title", "#by": "updated_by"},
-            "ExpressionAttributeValues": {":person": PERSON_UPDATED_BY_PREFIX},
-        }
+            item["person"] = (
+                f"github:{person.github}" if person.github else f"person:{person.person_id}"
+            )
+        kwargs: dict[str, Any] = (
+            {}
+            if replace_user_title
+            else {
+                "ConditionExpression": "attribute_not_exists(#title) OR NOT begins_with(#by, :person)",
+                "ExpressionAttributeNames": {"#title": "title", "#by": "updated_by"},
+                "ExpressionAttributeValues": {":person": PERSON_UPDATED_BY_PREFIX},
+            }
+        )
         try:
             table().put_item(Item=item, **kwargs)
         except Exception as exc:  # noqa: BLE001 - reported to the model; a title must not fail the turn
@@ -112,7 +124,9 @@ def make_session_title_tool(ctx: RuntimeContext, table: Callable[[], Any]) -> An
                 return _result("error", "A person titled this conversation; it was left unchanged.")
             logger.warning("session title write failed (session_id=%s)", bound, exc_info=True)
             return _result("error", "Could not save the title right now; carry on without it.")
-        logger.info("session title %s by agent (session_id=%s)", "set" if text else "cleared", bound)
+        logger.info(
+            "session title %s by agent (session_id=%s)", "set" if text else "cleared", bound
+        )
         if not text:
             return _result("success", "Title cleared.")
         return _result("success", f"Title set: {text}{note}")

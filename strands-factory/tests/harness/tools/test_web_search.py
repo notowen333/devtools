@@ -193,3 +193,22 @@ def test_results_past_the_requested_count_get_short_excerpts():
         True,
     ]
     assert all(f"https://e.com/{i}" in "\n".join(lines) for i in range(4))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("short_tail", [False, True])
+async def test_short_tail_is_opt_in(short_tail):
+    agentcore = _Index("agentcore", [_r(f"https://a.com/{i}", snippet="a" * 400) for i in range(2)])
+    perplexity = _Index(
+        "perplexity", [_r(f"https://p.com/{i}", snippet="p" * 400) for i in range(2)]
+    )
+    tool = ws.make_web_search("key", indexes=(agentcore, perplexity), short_tail=short_tail)
+    text = await _call(tool, query="q", max_results=2)
+    excerpts = [line.strip() for line in text.splitlines() if line.startswith("   ")]
+    assert len(excerpts) == 4
+    assert [len(e) <= ws._TAIL_SNIPPET_CHARS for e in excerpts] == [
+        False,
+        False,
+        short_tail,
+        short_tail,
+    ]

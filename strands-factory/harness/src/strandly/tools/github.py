@@ -79,9 +79,7 @@ def _rest_branch(
 
     verb = (method or "GET").upper()
     # Guardrails 1–3 equivalent: path shape + resource allow-list + owner from the path.
-    path_error, target = validate_rest_path(
-        path, verb, allowed_owners=allowed_owners, body=body
-    )
+    path_error, target = validate_rest_path(path, verb, allowed_owners=allowed_owners, body=body)
     if path_error:
         return _result("error", f"🛑 {path_error}")
 

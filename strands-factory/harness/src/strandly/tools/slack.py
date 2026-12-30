@@ -46,7 +46,9 @@ SLACK_API_URL = "https://slack.com/api"
 _USER_AGENT = "strandly-slack-tool/1.0"
 
 # (method, Slack error) pairs meaning "already done": treated as success, not a tool error.
-_IDEMPOTENT_NOOPS = frozenset({("reactions.add", "already_reacted"), ("reactions.remove", "no_reaction")})
+_IDEMPOTENT_NOOPS = frozenset(
+    {("reactions.add", "already_reacted"), ("reactions.remove", "no_reaction")}
+)
 
 # A Slack Web API method name: dot-separated lowercase groups (``chat.postMessage``,
 # ``reactions.add``). Anchored so a doctored ``action`` can never traverse the URL path or smuggle
@@ -167,15 +169,19 @@ def make_use_slack(
         if not channel_id:
             return _result("error", "channel_id is required.")
 
-        current = (tool_context.invocation_state or {}).get(RUN_CONTEXT_STATE_KEY) if tool_context else None
+        current = (
+            (tool_context.invocation_state or {}).get(RUN_CONTEXT_STATE_KEY)
+            if tool_context
+            else None
+        )
         current_scheduled = isinstance(current, RuntimeContext) and is_team_run(current)
         channel, thread = default_channel_id, default_thread_ts
         if current_scheduled and isinstance(current, RuntimeContext):
             channel, thread = current.slack_channel_id, current.slack_thread_ts
         # An allow-listed channel's run keeps to its own thread there (the home channel keeps its rules).
-        channel_run = bool(channel and channel != home_channel and channel in allowed_channels) and not (
-            pin_destination or current_scheduled
-        )
+        channel_run = bool(
+            channel and channel != home_channel and channel in allowed_channels
+        ) and not (pin_destination or current_scheduled)
         if channel_run and (
             method not in _HOME_METHODS
             or channel_id != channel
@@ -195,11 +201,15 @@ def make_use_slack(
                 channel, thread = None, None
             # Scheduled runs keep only a stored home-channel thread; the explicitly enabled home is the
             # only other destination. Shared-channel tools cannot read history or send DMs.
-            personal_dm = private_dm or (isinstance(current, RuntimeContext) and current.is_slack_dm)
+            personal_dm = private_dm or (
+                isinstance(current, RuntimeContext) and current.is_slack_dm
+            )
             # Without the home channel the run's own DM is the only destination. Fail closed when
             # there is none: a missing channel must not fall through to an unrestricted call.
             if not home_mode and (not channel or not channel.startswith("D")):
-                return _result("error", "This run has no Slack DM to reply in; use_slack is unavailable.")
+                return _result(
+                    "error", "This run has no Slack DM to reply in; use_slack is unavailable."
+                )
             # Confine to the run's own DM and thread whatever the home-channel switch says: the bot
             # token's chat:write reaches every DM, so this check, not the token, is the boundary.
             if (not home_mode or personal_dm) and channel_id != channel:
@@ -210,7 +220,10 @@ def make_use_slack(
             if own_dm and thread_ts and thread_ts != thread:
                 return _result("error", "DM runs may reply only in their own thread.")
             if home_mode and channel_id not in {home_channel, channel}:
-                return _result("error", "Home-channel runs may only post/react in the enabled home channel or their own thread.")
+                return _result(
+                    "error",
+                    "Home-channel runs may only post/react in the enabled home channel or their own thread.",
+                )
             is_home = bool(home_channel and channel_id == home_channel)
             shared_run = bool(home_mode and (not channel or not channel.startswith("D")))
             if (is_home or shared_run) and (
@@ -218,12 +231,18 @@ def make_use_slack(
                 or channel_id not in {home_channel, channel}
                 or (channel_id == channel and thread_ts and thread_ts != thread)
             ):
-                return _result("error", "Home-channel runs may only post/react in the enabled home channel or their own thread.")
-            if (pin_destination or current_scheduled) and not is_home and (
-                not channel or channel_id != channel
-                or (thread_ts and thread_ts != thread)
+                return _result(
+                    "error",
+                    "Home-channel runs may only post/react in the enabled home channel or their own thread.",
+                )
+            if (
+                (pin_destination or current_scheduled)
+                and not is_home
+                and (not channel or channel_id != channel or (thread_ts and thread_ts != thread))
             ):
-                return _result("error", "Scheduled runs may use only their stored Slack destination.")
+                return _result(
+                    "error", "Scheduled runs may use only their stored Slack destination."
+                )
         payload: dict[str, Any] = {"channel": channel_id}
         if text:
             payload["text"] = text
@@ -231,17 +250,17 @@ def make_use_slack(
             payload["timestamp"] = timestamp
         if name:
             payload["name"] = name
-        if (
-            not thread_ts
-            and thread
-            and method == "chat.postMessage"
-            and channel_id == channel
-        ):
+        if not thread_ts and thread and method == "chat.postMessage" and channel_id == channel:
             thread_ts = thread
         if thread_ts:
             payload["thread_ts"] = thread_ts
         # Every top-level home post is a notify_team notification, so its thread has a link.
-        if home_channel and channel_id == home_channel and method == "chat.postMessage" and not thread_ts:
+        if (
+            home_channel
+            and channel_id == home_channel
+            and method == "chat.postMessage"
+            and not thread_ts
+        ):
             return _result(
                 "error",
                 "A new home-channel post goes through notify_team (a title plus details in its "
@@ -315,7 +334,9 @@ def make_notify_team(
     """
     from strands import tool
 
-    def record_link(current: RuntimeContext | None, thread_ts: str, title: str, details: str, *, new: bool) -> None:
+    def record_link(
+        current: RuntimeContext | None, thread_ts: str, title: str, details: str, *, new: bool
+    ) -> None:
         if ledger_table is None:
             return
         item = thread_link_item(
@@ -326,14 +347,18 @@ def make_notify_team(
             origin_session_id=sanitize_session_id(current.session_id or "") if current else "",
             origin=str((current.event or {}).get(TRIGGER_SOURCE_KEY) or "") if current else "",
         )
-        kwargs: dict[str, Any] = {} if new else {"ConditionExpression": "attribute_not_exists(task_id)"}
+        kwargs: dict[str, Any] = (
+            {} if new else {"ConditionExpression": "attribute_not_exists(task_id)"}
+        )
         try:
             ledger_table().put_item(Item=item, **kwargs)
         except Exception as e:  # noqa: BLE001 - the link is reply context; the post already landed
             response = getattr(e, "response", None)
             code = response.get("Error", {}).get("Code") if isinstance(response, dict) else None
             if code != "ConditionalCheckFailedException":
-                logger.warning("notify_team: thread link write failed (thread_ts=%s)", thread_ts, exc_info=True)
+                logger.warning(
+                    "notify_team: thread link write failed (thread_ts=%s)", thread_ts, exc_info=True
+                )
 
     @tool(name=NOTIFY_TOOL_NAME, context=True)
     def notify_team(
@@ -368,7 +393,11 @@ def make_notify_team(
         """
         if not settings.bot_token:
             return _result("error", "No Slack bot token configured (STRANDLY_SLACK_BOT_TOKEN).")
-        current = (tool_context.invocation_state or {}).get(RUN_CONTEXT_STATE_KEY) if tool_context else None
+        current = (
+            (tool_context.invocation_state or {}).get(RUN_CONTEXT_STATE_KEY)
+            if tool_context
+            else None
+        )
         current = current if isinstance(current, RuntimeContext) else None
         # A DM run carries one person's private conversation and memory; it never posts to the team.
         if current is not None and (current.slack_channel_id or "").startswith("D"):
@@ -383,33 +412,48 @@ def make_notify_team(
         if follow_up:
             if not is_slack_ts(follow_up):
                 return _result("error", f"thread_ts {follow_up!r} is not a Slack message ts.")
-            ts, error = _post(settings, {
-                "channel": home_channel, "thread_ts": follow_up, "text": f"*{heading}*\n{body}",
-                "unfurl_links": False,
-            })
+            ts, error = _post(
+                settings,
+                {
+                    "channel": home_channel,
+                    "thread_ts": follow_up,
+                    "text": f"*{heading}*\n{body}",
+                    "unfurl_links": False,
+                },
+            )
             if ts is None:
                 return _result("error", error)
             record_link(current, follow_up, heading, body, new=False)
             logger.info("notify_team: follow-up posted (thread_ts=%s)", follow_up)
             return _result("success", f"Posted in the existing thread thread_ts={follow_up}.")
-        root, error = _post(settings, {"channel": home_channel, "text": heading, "unfurl_links": False})
+        root, error = _post(
+            settings, {"channel": home_channel, "text": heading, "unfurl_links": False}
+        )
         if root is None:
             return _result("error", error)
         record_link(current, root, heading, body, new=True)
-        reply, error = _post(settings, {
-            "channel": home_channel, "thread_ts": root, "text": body, "unfurl_links": False,
-        })
-        logger.info("notify_team: posted (thread_ts=%s details=%s)", root, "ok" if reply else "failed")
+        reply, error = _post(
+            settings,
+            {
+                "channel": home_channel,
+                "thread_ts": root,
+                "text": body,
+                "unfurl_links": False,
+            },
+        )
+        logger.info(
+            "notify_team: posted (thread_ts=%s details=%s)", root, "ok" if reply else "failed"
+        )
         if reply is None:
             return _result(
                 "error",
                 f"The title posted (thread_ts={root}) but the details did not: {error} "
-                f"Retry only the details with notify_team(title=..., details=..., thread_ts=\"{root}\").",
+                f'Retry only the details with notify_team(title=..., details=..., thread_ts="{root}").',
             )
         return _result(
             "success",
             f"Notification posted, thread_ts={root}. Replies that tag you in that thread reach "
-            f"you with this notification as context. For more on this topic, pass thread_ts=\"{root}\".",
+            f'you with this notification as context. For more on this topic, pass thread_ts="{root}".',
         )
 
     return notify_team

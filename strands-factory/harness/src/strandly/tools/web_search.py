@@ -219,12 +219,18 @@ class _Backend:
             return None, time.monotonic() - started, str(exc) or type(exc).__name__
 
 
-def make_web_search(perplexity_api_key: str, *, indexes: tuple[Any, Any] | None = None) -> Any:
+def make_web_search(
+    perplexity_api_key: str,
+    *,
+    indexes: tuple[Any, Any] | None = None,
+    short_tail: bool = False,
+) -> Any:
     """Build ``web_search`` over AgentCore web search and Perplexity.
 
     Args:
         perplexity_api_key: The Perplexity Search API key. It stays in this process.
         indexes: Replacement (AgentCore, Perplexity) indexes, for tests.
+        short_tail: Shorten excerpts past the first ``max_results`` entries.
     """
     agentcore, perplexity = (
         _Backend(i) for i in (indexes or (_AgentCore(), _Perplexity(perplexity_api_key)))
@@ -260,6 +266,6 @@ def make_web_search(perplexity_api_key: str, *, indexes: tuple[Any, Any] | None 
         note = None
         if first is None or second is None:
             note = "(One of the two search indexes failed for this search; these results are from the other.)"
-        return format_results(merged, note, full=count)
+        return format_results(merged, note, full=count if short_tail else None)
 
     return web_search

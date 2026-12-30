@@ -169,9 +169,7 @@ def parse_document(query: str, variables: dict[str, Any] | None = None) -> Graph
             definition.operation == OperationType.MUTATION
         ):
             has_mutation = True
-            mutation_fields.extend(
-                _root_fields(definition.selection_set, fragments, values, set())
-            )
+            mutation_fields.extend(_root_fields(definition.selection_set, fragments, values, set()))
     collector = _Collector(values)
     visit(document, collector)
     return GraphQLDocument(

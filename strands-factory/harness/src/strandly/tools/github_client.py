@@ -196,9 +196,17 @@ def resolve_self_login(token: str | None) -> str | None:
 # Mirrors ``ops/lambdas/mention_poller/audit.py::WRITE_EVENT_TYPES``; a parity test pins them.
 # GitHub emits no event for discussion comments, so the throttle cannot count them.
 _THROTTLED_EVENT_TYPES = {
-    "IssueCommentEvent", "PullRequestReviewEvent", "PullRequestReviewCommentEvent",
-    "IssuesEvent", "PullRequestEvent", "CommitCommentEvent", "CreateEvent",
-    "DeleteEvent", "PushEvent", "DiscussionEvent", "ForkEvent",
+    "IssueCommentEvent",
+    "PullRequestReviewEvent",
+    "PullRequestReviewCommentEvent",
+    "IssuesEvent",
+    "PullRequestEvent",
+    "CommitCommentEvent",
+    "CreateEvent",
+    "DeleteEvent",
+    "PushEvent",
+    "DiscussionEvent",
+    "ForkEvent",
 }
 
 
@@ -208,9 +216,7 @@ _EVENTS_PER_PAGE = 100
 _EVENTS_MAX_PAGES = 3
 
 
-def count_external_writes(
-    *, internal_owners: set[str], token: str, hours: int = 24
-) -> int | None:
+def count_external_writes(*, internal_owners: set[str], token: str, hours: int = 24) -> int | None:
     """Count external writes in the last 24 hours from at most three event pages."""
     login = _viewer_login(token)
     if not login:

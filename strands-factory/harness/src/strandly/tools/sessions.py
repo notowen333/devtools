@@ -99,7 +99,11 @@ def message_budget(ctx: RuntimeContext) -> int:
     if not str(event.get(TRIGGER_SOURCE_KEY) or "").startswith(MESSAGE_TRIGGER_PREFIX):
         return MESSAGE_LINEAGE_BUDGET
     budget = event.get(MESSAGE_BUDGET_KEY)
-    if isinstance(budget, int) and not isinstance(budget, bool) and 0 <= budget <= MESSAGE_LINEAGE_BUDGET:
+    if (
+        isinstance(budget, int)
+        and not isinstance(budget, bool)
+        and 0 <= budget <= MESSAGE_LINEAGE_BUDGET
+    ):
         return budget
     return 0
 
@@ -112,7 +116,8 @@ def remote_invoker(settings: ScheduleSettings) -> Callable[[dict[str, Any]], Run
     from strandly.ops.schedules.messages import remote_call
 
     client = boto3.Session(region_name=settings.region).client(
-        "lambda", config=BotoConfig(read_timeout=INVOKER_READ_TIMEOUT_S, retries={"total_max_attempts": 1})
+        "lambda",
+        config=BotoConfig(read_timeout=INVOKER_READ_TIMEOUT_S, retries={"total_max_attempts": 1}),
     )
     return lambda event: remote_call(client, settings.target_arn, event)
 
@@ -201,14 +206,20 @@ def make_sessions_tool(
 
     def search(query: str, limit: int) -> str:
         hits = search_sessions(
-            query, table=table(), titles=titles(), memory=memory() if memory and memory_id else None,
-            memory_id=memory_id, limit=limit, window=_SEARCH_WINDOW,
+            query,
+            table=table(),
+            titles=titles(),
+            memory=memory() if memory and memory_id else None,
+            memory_id=memory_id,
+            limit=limit,
+            window=_SEARCH_WINDOW,
         )
         if not hits:
             return f"No sessions match {query!r}."
         return "\n".join(
             f"{h['session_id']} updated {h['last_activity'] or '-'}: "
-            + (f"{_line(h['title'])}: " if h["title"] else "") + _line(h["snippet"])
+            + (f"{_line(h['title'])}: " if h["title"] else "")
+            + _line(h["snippet"])
             for h in hits
         )
 
@@ -238,10 +249,18 @@ def make_sessions_tool(
                 + _line(r.get("prompt"))
                 for r in runs[1:]
             )
-        texts = [(role, text) for role, text, _ in conversation_from_messages(messages or []) if text.strip()]
+        texts = [
+            (role, text)
+            for role, text, _ in conversation_from_messages(messages or [])
+            if text.strip()
+        ]
         if texts:
-            lines.append(f"last {min(len(texts), _TAIL_MESSAGES)} of {len(texts)} messages (tools left out):")
-            lines.extend(f"[{role}] {_clip(text, _MESSAGE_CLIP)}" for role, text in texts[-_TAIL_MESSAGES:])
+            lines.append(
+                f"last {min(len(texts), _TAIL_MESSAGES)} of {len(texts)} messages (tools left out):"
+            )
+            lines.extend(
+                f"[{role}] {_clip(text, _MESSAGE_CLIP)}" for role, text in texts[-_TAIL_MESSAGES:]
+            )
         return "\n".join(lines)
 
     def exists(session_id: str) -> bool:
@@ -253,24 +272,34 @@ def make_sessions_tool(
             logger.warning("sessions: reading %s's snapshot failed", session_id, exc_info=True)
             return False
 
-    def message(ctx: RuntimeContext, action: str, session_id: str, prompt: str, name: str, interrupt: bool) -> str:
+    def message(
+        ctx: RuntimeContext, action: str, session_id: str, prompt: str, name: str, interrupt: bool
+    ) -> str:
         if call is None:
             raise _Refused(f"{action} is not available here; list and read still work")
         if not may_act_as_team(requester_of(ctx), actions_schedule_repositories):
-            raise _Refused(f"{action} refused: this run may not change schedules, so it may not start or stop "
-                           "a run that acts as the team")
+            raise _Refused(
+                f"{action} refused: this run may not change schedules, so it may not start or stop "
+                "a run that acts as the team"
+            )
         target = resolve_session_id(session_id) if session_id.strip() else ""
         if target == ctx.session_id:
             raise _Refused(f"a run may not {action} its own session")
         if action == "cancel":
             if not target:
                 raise _Refused("cancel needs a session_id")
-            outcome = call()({"cancel": {"session_id": target, "sender_session_id": ctx.session_id}})
+            outcome = call()(
+                {"cancel": {"session_id": target, "sender_session_id": ctx.session_id}}
+            )
             if outcome.status == MAYBE:
-                raise _Refused(f"cancel of {target} is uncertain; read the session to see whether it stopped")
+                raise _Refused(
+                    f"cancel of {target} is uncertain; read the session to see whether it stopped"
+                )
             if outcome.status not in (CANCELLED, IDLE):
                 raise _Refused(f"cancel {outcome.status}: {outcome.detail or 'not cancelled'}")
-            return f"session {target}: {outcome.status}" + (" (nothing was running)" if outcome.status == IDLE else "")
+            return f"session {target}: {outcome.status}" + (
+                " (nothing was running)" if outcome.status == IDLE else ""
+            )
         if target and not exists(target):
             raise _Refused(f"no session {target}; omit session_id to start a new one")
         hops = message_hops(ctx) + 1
@@ -281,26 +310,39 @@ def make_sessions_tool(
                 counts = turns[id(ctx)] = [0, 0]
                 weakref.finalize(ctx, turns.pop, id(ctx), None)
             if counts[0] >= MESSAGE_MAX_SENDS_PER_TURN:
-                raise _Refused(f"a turn sends at most {MESSAGE_MAX_SENDS_PER_TURN} messages; do the work here")
+                raise _Refused(
+                    f"a turn sends at most {MESSAGE_MAX_SENDS_PER_TURN} messages; do the work here"
+                )
             budget = message_budget(ctx) - counts[1]
             if budget < 1:
                 raise _Refused("this chain of sessions may send no more messages; do the work here")
             budget = (budget + 1) // 2  # the started run's share; the rest stays with this turn
             counts[0] += 1
             counts[1] += budget
-        outcome = call()({"message": {
-            "session_id": target, "name": name, "prompt": prompt, "interrupt": interrupt,
-            "sender_session_id": ctx.session_id, "hops": hops, "budget": budget,
-        }})
+        outcome = call()(
+            {
+                "message": {
+                    "session_id": target,
+                    "name": name,
+                    "prompt": prompt,
+                    "interrupt": interrupt,
+                    "sender_session_id": ctx.session_id,
+                    "hops": hops,
+                    "budget": budget,
+                }
+            }
+        )
         sid = outcome.session_id or target
         if outcome.status == BUSY:
-            raise _Refused(f"session {sid} is busy and was not messaged; try again later, or send with interrupt=True")
+            raise _Refused(
+                f"session {sid} is busy and was not messaged; try again later, or send with interrupt=True"
+            )
         if outcome.status not in (DISPATCHED, MAYBE):
             raise _Refused(f"send {outcome.status}: {outcome.detail or 'not sent'}")
         if not sid:
             return "send maybe-dispatched: the new session id was lost. Do not retry; look for it with list later."
         text = (
-            f'send {outcome.status}: session {sid}. Do not resend; read its result later with '
+            f"send {outcome.status}: session {sid}. Do not resend; read its result later with "
             f'sessions(action="read", session_id="{sid}").'
         )
         return text + (" Acceptance is uncertain." if outcome.status == MAYBE else "")
@@ -361,15 +403,21 @@ def make_sessions_tool(
                 return _result("success", listing(max(1, min(int(limit), LIST_MAX))))
             if verb == "search":
                 if not query.strip() or len(query) > QUERY_MAX_CHARS:
-                    return _result("error", f"search needs a query of 1-{QUERY_MAX_CHARS} characters")
-                return _result("success", search(query.strip(), max(1, min(int(limit), RESULTS_MAX))))
+                    return _result(
+                        "error", f"search needs a query of 1-{QUERY_MAX_CHARS} characters"
+                    )
+                return _result(
+                    "success", search(query.strip(), max(1, min(int(limit), RESULTS_MAX)))
+                )
             if verb not in ("read", "send", "cancel"):
                 return _result("error", "action must be list, search, read, send or cancel")
             if verb == "read":
                 if not session_id.strip():
                     return _result("error", "read needs a session_id")
                 sid = resolve_session_id(session_id)
-                return _result("success", detail(sid) or f"No session {sid} (nothing has run there).")
+                return _result(
+                    "success", detail(sid) or f"No session {sid} (nothing has run there)."
+                )
             ctx = (tool_context.invocation_state or {}).get(RUN_CONTEXT_STATE_KEY)
             if not isinstance(ctx, RuntimeContext) or not ctx.session_id:
                 return _result("error", f"{verb} needs a run with a session id")

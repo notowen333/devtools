@@ -156,9 +156,15 @@ def requester_of(ctx: RuntimeContext) -> Requester:
     if slack_user and ctx.slack_channel_id and source == f"slack:{slack_user}":
         thread = NotifyTarget("slack", channel=ctx.slack_channel_id, thread_ts=ctx.slack_thread_ts)
         return Requester(
-            "slack", Actor(f"slack:{slack_user}", SURFACE_AGENT, "slack"), thread,
-            {"surface": "slack", "channel": ctx.slack_channel_id,
-             "thread": ctx.slack_thread_ts or "", "trigger_id": trigger_id or ""},
+            "slack",
+            Actor(f"slack:{slack_user}", SURFACE_AGENT, "slack"),
+            thread,
+            {
+                "surface": "slack",
+                "channel": ctx.slack_channel_id,
+                "thread": ctx.slack_thread_ts or "",
+                "trigger_id": trigger_id or "",
+            },
         )
     portal_user = event.get(PORTAL_USER_KEY)
     portal_issuer = event.get(PORTAL_ISSUER_KEY)
@@ -174,18 +180,27 @@ def requester_of(ctx: RuntimeContext) -> Requester:
     if trusted and person is not None and person.known and source.startswith(("portal:", "acp:")):
         origin = "acp" if source.startswith("acp:") else "portal"
         return Requester(
-            origin, Actor(f"person:{person.person_id}", SURFACE_AGENT, PERSON_ISSUER),
-            provenance={"surface": origin, "person_id": person.person_id,
-                        "requester_login": person.github, "trigger_id": trigger_id or ""},
+            origin,
+            Actor(f"person:{person.person_id}", SURFACE_AGENT, PERSON_ISSUER),
+            provenance={
+                "surface": origin,
+                "person_id": person.person_id,
+                "requester_login": person.github,
+                "trigger_id": trigger_id or "",
+            },
         )
     if verified_portal and source.startswith("portal:"):
         return Requester(
-            "portal", Actor(f"portal:{portal_user}", SURFACE_AGENT, str(portal_issuer)),
+            "portal",
+            Actor(f"portal:{portal_user}", SURFACE_AGENT, str(portal_issuer)),
             provenance={"surface": "portal", "trigger_id": trigger_id or ""},
         )
     if m := _GITHUB_SOURCE_RE.match(source):
         subject = str(event.get(GITHUB_USER_ID_KEY) or "")
-        if not re.fullmatch(r"[1-9][0-9]{0,19}", subject) or event.get(GITHUB_ISSUER_KEY) != "https://github.com":
+        if (
+            not re.fullmatch(r"[1-9][0-9]{0,19}", subject)
+            or event.get(GITHUB_ISSUER_KEY) != "https://github.com"
+        ):
             return Requester("unknown")
         url = event.get(GITHUB_URL_KEY)
         target = (
@@ -194,11 +209,15 @@ def requester_of(ctx: RuntimeContext) -> Requester:
             else None
         )
         return Requester(
-            "github", Actor(f"github:{subject}", SURFACE_AGENT, "https://github.com"),
+            "github",
+            Actor(f"github:{subject}", SURFACE_AGENT, "https://github.com"),
             target,
-            {"surface": "github", "requester_login": m.group(1).lower(),
-             "url": target.url or "" if target else "",
-             "trigger_id": trigger_id or ""},
+            {
+                "surface": "github",
+                "requester_login": m.group(1).lower(),
+                "url": target.url or "" if target else "",
+                "trigger_id": trigger_id or "",
+            },
         )
     if source.startswith("github-actions:"):
         return _actions_requester(event, source, trigger_id)
@@ -210,11 +229,18 @@ def _scheduled_requester(source: str, session_id: str) -> Requester:
     as the team once :func:`resolve_scheduled_run` finds the job."""
     m = _SCHEDULED_SOURCE_RE.match(source)
     job_id = m.group(1) if m else None
-    if not job_id or not (session_id == f"sched-{job_id}" or session_id.startswith(f"sched-{job_id}-")):
+    if not job_id or not (
+        session_id == f"sched-{job_id}" or session_id.startswith(f"sched-{job_id}-")
+    ):
         return Requester("scheduled")
     return Requester(
         "scheduled",
-        provenance={"surface": "scheduled", "job_id": job_id, "session_id": session_id, "trigger": source},
+        provenance={
+            "surface": "scheduled",
+            "job_id": job_id,
+            "session_id": session_id,
+            "trigger": source,
+        },
         job_id=job_id,
     )
 
@@ -224,7 +250,8 @@ def _message_requester(source: str, session_id: str) -> Requester:
     if not (MESSAGE_SOURCE_RE.match(source) and session_id):
         return Requester("message")
     return Requester(
-        "message", TEAM_ACTOR,
+        "message",
+        TEAM_ACTOR,
         provenance={"surface": "message", "session_id": session_id, "trigger": source},
     )
 
@@ -242,7 +269,12 @@ def may_act_as_team(requester: Requester, actions_repositories: tuple[str, ...])
 def resolve_scheduled_run(requester: Requester, job: Job | None) -> Requester:
     """A bound scheduled run's requester as the team, reporting to its job's notify destination;
     unchanged (read-only) when the job is missing."""
-    if requester.origin != "scheduled" or not requester.job_id or job is None or job.id != requester.job_id:
+    if (
+        requester.origin != "scheduled"
+        or not requester.job_id
+        or job is None
+        or job.id != requester.job_id
+    ):
         return requester
     provenance = {**(requester.provenance or {}), "job_created_by": job.created_by.actor}
     return Requester("scheduled", TEAM_ACTOR, job.notify, provenance, requester.job_id)
@@ -266,7 +298,8 @@ def _actions_requester(event: dict[str, Any], source: str, trigger_id: str | Non
     url = event.get(GITHUB_URL_KEY)
     target = (
         NotifyTarget("github", url=url)
-        if isinstance(url, str) and _GITHUB_URL_RE.match(url)
+        if isinstance(url, str)
+        and _GITHUB_URL_RE.match(url)
         and url.lower().startswith(f"https://github.com/{repository.lower()}/")
         else None
     )
@@ -274,9 +307,15 @@ def _actions_requester(event: dict[str, Any], source: str, trigger_id: str | Non
         "github-actions",
         Actor(f"github-actions:{repository_id}", SURFACE_AGENT, GITHUB_ACTIONS_ISSUER),
         target,
-        {"surface": "github-actions", "repository": repository, "workflow": workflow,
-         "run_id": run_id, "actor": str(run.get("actor") or ""),
-         "url": target.url or "" if target else "", "trigger_id": trigger_id or ""},
+        {
+            "surface": "github-actions",
+            "repository": repository,
+            "workflow": workflow,
+            "run_id": run_id,
+            "actor": str(run.get("actor") or ""),
+            "url": target.url or "" if target else "",
+            "trigger_id": trigger_id or "",
+        },
     )
 
 
@@ -312,7 +351,11 @@ def home_only(requester: Requester, home_channel: str | None) -> Requester:
     """The requester with a Slack destination only in the enabled home channel: a Slack DM, or a
     scheduled run whose job holds any other Slack target, has none."""
     target = requester.notify
-    if target is None or target.kind != "slack" or (home_channel and target.channel == home_channel):
+    if (
+        target is None
+        or target.kind != "slack"
+        or (home_channel and target.channel == home_channel)
+    ):
         return requester
     return replace(requester, notify=None)
 
@@ -332,7 +375,9 @@ def slack_origin(requester: Requester) -> NotifyTarget | None:
 
 
 def notify_for(
-    value: str, requester: Requester, allowed_owners: tuple[str, ...] = (),
+    value: str,
+    requester: Requester,
+    allowed_owners: tuple[str, ...] = (),
 ) -> tuple[bool, NotifyTarget | None]:
     """Resolve only destinations authorized for this requester, not prompt-supplied channels."""
     text = value.strip()
@@ -346,7 +391,9 @@ def notify_for(
     elif m := _SLACK_NOTIFY_RE.fullmatch(text):
         target = NotifyTarget("slack", channel=m.group(1), thread_ts=m.group(2))
     else:
-        raise ValidationError("notify must be origin, none, a GitHub issue/PR URL or slack:<channel>[/<ts>]")
+        raise ValidationError(
+            "notify must be origin, none, a GitHub issue/PR URL or slack:<channel>[/<ts>]"
+        )
     if target and target.kind == "slack":
         own = requester.notify
         if (
@@ -364,15 +411,21 @@ def notify_for(
         owner, repo = str(target.url).split("/")[3:5]
         origin_owner = (
             str(requester.notify.url).split("/")[3].lower()
-            if requester.origin in ("github", "github-actions", "scheduled") and requester.notify and requester.notify.url
+            if requester.origin in ("github", "github-actions", "scheduled")
+            and requester.notify
+            and requester.notify.url
             else None
         )
         managed = any(
-            fnmatchcase(f"{owner}/{repo}".lower(), rule.lower()) if "/" in rule
-            else owner.lower() == rule.lower() for rule in allowed_owners
+            fnmatchcase(f"{owner}/{repo}".lower(), rule.lower())
+            if "/" in rule
+            else owner.lower() == rule.lower()
+            for rule in allowed_owners
         )
         if owner.lower() != origin_owner and not managed:
-            raise ForbiddenError("GitHub notify requires the origin owner or a configured allowed owner/repository")
+            raise ForbiddenError(
+                "GitHub notify requires the origin owner or a configured allowed owner/repository"
+            )
     return given, target
 
 
@@ -393,7 +446,9 @@ def _where(target: NotifyTarget | None, home_channel: str | None = None) -> str:
     if target.kind == "slack":
         if not home_channel or target.channel != home_channel:
             return nowhere + f"; Slack {target.channel} is not the home channel"
-        return f"the home channel {target.channel}" + (f" thread {target.thread_ts}" if target.thread_ts else "")
+        return f"the home channel {target.channel}" + (
+            f" thread {target.thread_ts}" if target.thread_ts else ""
+        )
     return str(target.url)
 
 
@@ -404,7 +459,12 @@ def _schedule(job: Job) -> str:
 
 
 def _describe(
-    service: ScheduleService, job: Job, requester: Requester, *, full: bool, home_channel: str | None = None,
+    service: ScheduleService,
+    job: Job,
+    requester: Requester,
+    *,
+    full: bool,
+    home_channel: str | None = None,
 ) -> str:
     runs = service.next_runs(job, 5 if full else 1)
     verified = requester.actor is not None
@@ -422,18 +482,25 @@ def _describe(
     lines.append(f"origin: {job.origin or 'legacy (not recorded)'}")
     if job.check:
         check = job.check
-        lines.append(f"wakes session {check.session_id} as the requester who armed it; "
-                     f"{check.fires}/{check.max_fires} wake-ups" + (f"; ended: {check.outcome}" if check.outcome else ""))
+        lines.append(
+            f"wakes session {check.session_id} as the requester who armed it; "
+            f"{check.fires}/{check.max_fires} wake-ups"
+            + (f"; ended: {check.outcome}" if check.outcome else "")
+        )
         if job.expires_at:
             lines.append(f"expires: {job.expires_at}")
         if check.last_check:
-            lines.append(f"last check: {check.last_check.get('at')} {check.last_check.get('outcome')}")
+            lines.append(
+                f"last check: {check.last_check.get('at')} {check.last_check.get('outcome')}"
+            )
         if check.pending:
             lines.append("a wake-up is waiting for the session to be free")
         lines.append(f"check: {check.code[:_PROMPT_PREVIEW]}")
         return "\n".join(lines)
     lines.append(f"results go to: {_where(job.notify, home_channel)}")
-    lines.append(f"session mode: {job.session_mode}" + (f"; skill: {job.skill}" if job.skill else ""))
+    lines.append(
+        f"session mode: {job.session_mode}" + (f"; skill: {job.skill}" if job.skill else "")
+    )
     if job.expires_at:
         lines.append(f"expires: {job.expires_at}")
     if job.last_run:
@@ -441,7 +508,9 @@ def _describe(
         lines.append(f"last run: {run.time} {run.status} ({run.trigger}) session {run.session_id}")
     if job.sync_state != "synced":
         lines.append(f"sync: {job.sync_state} (details logged internally)")
-    prompt = job.prompt if len(job.prompt) <= _PROMPT_PREVIEW else job.prompt[:_PROMPT_PREVIEW] + "…"
+    prompt = (
+        job.prompt if len(job.prompt) <= _PROMPT_PREVIEW else job.prompt[:_PROMPT_PREVIEW] + "…"
+    )
     lines.append(f"prompt: {prompt}")
     return "\n".join(lines)
 
@@ -460,7 +529,9 @@ def _confirm(service: ScheduleService, job: Job, verb: str, home_channel: str | 
     if job.expires_at:
         lines.append(f"Expires {job.expires_at} unless renewed (update or resume with expires_at).")
     if job.sync_state == "unsynced":
-        lines.append("Saved, but its schedule is not synced yet; reconciliation will retry (details logged internally).")
+        lines.append(
+            "Saved, but its schedule is not synced yet; reconciliation will retry (details logged internally)."
+        )
     lines.append("Confirm the local time, timezone and destination back to the requester.")
     return " ".join(lines)
 
@@ -603,13 +674,16 @@ def make_schedule_tool(
         current = run_context(tool_context.invocation_state)
         requester = requester_of(current)
         if verb == "create" and check.strip():
-            return _create_check(current, requester, name, check, when, expires_at, max_fires, check_state)
+            return _create_check(
+                current, requester, name, check, when, expires_at, max_fires, check_state
+            )
         job_id = job_id_for(job_id.strip()) if job_id.strip() else job_id
         if verb == "delete" and (current.event or {}).get(WATCH_ID_KEY) and job_id.strip():
             return _delete_own_check(current, job_id.strip())
         if verb not in READ_ACTIONS | WRITE_ACTIONS:
             return _result(
-                "error", f"unknown action {action!r}: {', '.join(sorted(READ_ACTIONS | WRITE_ACTIONS))}"
+                "error",
+                f"unknown action {action!r}: {', '.join(sorted(READ_ACTIONS | WRITE_ACTIONS))}",
             )
         own_job: Job | None = None
         if requester.job_id:
@@ -618,9 +692,13 @@ def make_schedule_tool(
             try:
                 own_job = service().get(requester.job_id)
             except NotFoundError:
-                logger.warning("schedule: scheduled run's job %r not found; read-only", requester.job_id)
+                logger.warning(
+                    "schedule: scheduled run's job %r not found; read-only", requester.job_id
+                )
             except Exception:  # noqa: BLE001 - an unresolved owner is read-only, never an error
-                logger.exception("schedule: resolving scheduled run's job %r failed; read-only", requester.job_id)
+                logger.exception(
+                    "schedule: resolving scheduled run's job %r failed; read-only", requester.job_id
+                )
             requester = resolve_scheduled_run(requester, own_job)
         requester = home_only(requester, home_channel)
         if verb in WRITE_ACTIONS and requester.actor is None:
@@ -648,12 +726,16 @@ def make_schedule_tool(
             )
         try:
             if verb == "get" and requester.actor is None:
-                raise ForbiddenError("get requires an authenticated requester; list is metadata-only")
+                raise ForbiddenError(
+                    "get requires an authenticated requester; list is metadata-only"
+                )
             svc = service()
             prov = requester.provenance or {}
             if requester.job_id:
                 svc = svc.for_run_of(
-                    requester.job_id, session_id=prov.get("session_id", ""), trigger=prov.get("trigger", ""),
+                    requester.job_id,
+                    session_id=prov.get("session_id", ""),
+                    trigger=prov.get("trigger", ""),
                 )
             elif requester.origin == "message" and requester.actor is not None:
                 svc = svc.for_message_run(session_id=prov["session_id"], trigger=prov["trigger"])
@@ -663,31 +745,57 @@ def make_schedule_tool(
                 jobs = sorted(svc.list_jobs(), key=lambda j: (j.status != "active", j.id))
                 if not jobs:
                     return _result("success", "No scheduled jobs.")
-                lines = [_describe(svc, j, requester, full=False, home_channel=home_channel) for j in jobs[:_LIST_LIMIT]]
+                lines = [
+                    _describe(svc, j, requester, full=False, home_channel=home_channel)
+                    for j in jobs[:_LIST_LIMIT]
+                ]
                 if len(jobs) > _LIST_LIMIT:
                     lines.append(f"… and {len(jobs) - _LIST_LIMIT} more")
                 return _result("success", "\n".join(lines))
             if verb == "create":
-                return _create(svc, requester, name, prompt, when, timezone, skill, session_mode, notify, expires_at)
+                return _create(
+                    svc,
+                    requester,
+                    name,
+                    prompt,
+                    when,
+                    timezone,
+                    skill,
+                    session_mode,
+                    notify,
+                    expires_at,
+                )
             if not job_id.strip():
                 return _result("error", f"{verb} needs job_id")
             jid = job_id.strip()
             if verb == "get":
-                return _result("success", _describe(svc, svc.get(jid), requester, full=True, home_channel=home_channel))
+                return _result(
+                    "success",
+                    _describe(svc, svc.get(jid), requester, full=True, home_channel=home_channel),
+                )
             actor = requester.actor
             assert actor is not None
             if verb == "update":
                 changes = _changes(
-                    svc.get(jid), requester, name, prompt, when, timezone, skill, session_mode, notify, expires_at
+                    svc.get(jid),
+                    requester,
+                    name,
+                    prompt,
+                    when,
+                    timezone,
+                    skill,
+                    session_mode,
+                    notify,
+                    expires_at,
                 )
                 if not changes:
                     return _result("error", "update needs at least one field to change")
-                updated = svc.update(
-                    jid, changes, actor, slack_from=slack_origin(requester)
-                )
+                updated = svc.update(jid, changes, actor, slack_from=slack_origin(requester))
                 return _result("success", _confirm(svc, updated, "Updated", home_channel))
             if verb == "pause":
-                return _result("success", _confirm(svc, svc.pause(jid, actor), "Paused", home_channel))
+                return _result(
+                    "success", _confirm(svc, svc.pause(jid, actor), "Paused", home_channel)
+                )
             if verb == "resume":
                 resumed = svc.resume(
                     jid, actor, expires_at=_instant(expires_at, svc.get(jid).timezone)
@@ -703,10 +811,14 @@ def make_schedule_tool(
                 detail = "; acceptance is uncertain — do not retry this launch"
             elif outcome.status == "dispatched":
                 detail = "; launch accepted — do not retry this launch"
-            return _result(status, f"run_now {jid}: {outcome.status} in session {outcome.session_id}{detail}")
+            return _result(
+                status, f"run_now {jid}: {outcome.status} in session {outcome.session_id}{detail}"
+            )
         except ConflictError:
             logger.warning("schedule conflict", exc_info=True)
-            return _result("error", "The job changed concurrently; read its current state before editing.")
+            return _result(
+                "error", "The job changed concurrently; read its current state before editing."
+            )
         except (ValidationError, ForbiddenError, NotFoundError) as e:
             return _result("error", str(e))
         except Exception:  # noqa: BLE001 - a service/AWS failure is the tool's answer
@@ -714,8 +826,14 @@ def make_schedule_tool(
             return _result("error", "The schedules service failed; details were logged internally.")
 
     def _create_check(
-        ctx: RuntimeContext, requester: Requester, name: str, code: str, when: str, expires_at: str,
-        max_fires: int, check_state: str,
+        ctx: RuntimeContext,
+        requester: Requester,
+        name: str,
+        code: str,
+        when: str,
+        expires_at: str,
+        max_fires: int,
+        check_state: str,
     ) -> dict[str, Any]:
         """Arm a check job for this conversation, as this run's requester (or, from a wake-up, as
         the requester of the check job that woke it)."""
@@ -727,7 +845,9 @@ def make_schedule_tool(
             svc = service()
             actor, origin, _ = check_actor(ctx, requester, svc, actions_schedule_repositories)
             if name.strip() == LIFETIME_CHECK_NAME:
-                return _result("error", f"the name {LIFETIME_CHECK_NAME!r} is reserved for the harness")
+                return _result(
+                    "error", f"the name {LIFETIME_CHECK_NAME!r} is reserved for the harness"
+                )
             minutes = _check_minutes(when)
             state = json.loads(check_state) if check_state.strip() else {}
             if not isinstance(state, dict):
@@ -737,19 +857,27 @@ def make_schedule_tool(
             host = check_host()
             first = asyncio.run(run_check(code, dict(state), host))
             if first.error:
-                return _result("error", f"Not armed: the check failed its first run.\n{first.error}"
-                                        + (f"\noutput:\n{first.output}" if first.output else ""))
+                return _result(
+                    "error",
+                    f"Not armed: the check failed its first run.\n{first.error}"
+                    + (f"\noutput:\n{first.output}" if first.output else ""),
+                )
             if first.github_requests and not host.has_github_token:
-                return _result("error", "Not armed: this deployment has no sandbox git token "
-                                        "(STRANDLY_SANDBOX_GIT_TOKEN), and anonymous GitHub reads "
-                                        "(60 an hour) can't sustain a check. Tell the requester.")
+                return _result(
+                    "error",
+                    "Not armed: this deployment has no sandbox git token "
+                    "(STRANDLY_SANDBOX_GIT_TOKEN), and anonymous GitHub reads "
+                    "(60 an hour) can't sustain a check. Tell the requester.",
+                )
             request = CheckRequest(
                 name=name.strip() or "check",
                 code=code,
                 session_id=ctx.session_id or "",
                 context=resume_context(event),
                 every_minutes=minutes,
-                expires_at=parse_iso(str(_instant(expires_at, "UTC"))) if expires_at.strip() else None,
+                expires_at=parse_iso(str(_instant(expires_at, "UTC")))
+                if expires_at.strip()
+                else None,
                 max_fires=int(max_fires) or DEFAULT_MAX_FIRES,
                 state=first.state if first.state is not None else state,
             )
@@ -761,8 +889,12 @@ def make_schedule_tool(
         except Exception:  # noqa: BLE001 - a service/AWS failure is the tool's answer
             logger.exception("schedule create (check) failed")
             return _result("error", "The schedules service failed; details were logged internally.")
-        fired = (" Its first run fired; its state was kept, so it wakes you only if something is "
-                 "still new later." if first.fire else "")
+        fired = (
+            " Its first run fired; its state was kept, so it wakes you only if something is "
+            "still new later."
+            if first.fire
+            else ""
+        )
         return _result(
             "success",
             f"Armed check job {armed.id} ({armed.name!r}): {armed.expression} until {armed.expires_at}, "
@@ -783,7 +915,8 @@ def make_schedule_tool(
                 or job.created_by.actor != waker.created_by.actor
             ):
                 return _result(
-                    "error", "a wake-up can only cancel a check job its own requester armed in its own conversation"
+                    "error",
+                    "a wake-up can only cancel a check job its own requester armed in its own conversation",
                 )
             svc.delete(job.id, job.created_by)
         except (ValidationError, ForbiddenError, NotFoundError) as e:
@@ -805,7 +938,9 @@ def make_schedule_tool(
         notify: str,
         expires_at: str,
     ) -> dict[str, Any]:
-        missing = [k for k, v in (("name", name), ("prompt", prompt), ("when", when)) if not v.strip()]
+        missing = [
+            k for k, v in (("name", name), ("prompt", prompt), ("when", when)) if not v.strip()
+        ]
         if missing:
             return _result("error", f"create needs {', '.join(missing)}")
         zone = tz.strip() or default_timezone
@@ -823,7 +958,10 @@ def make_schedule_tool(
             expires_at=_instant(expires_at, zone),
         )
         created = svc.create(
-            spec, actor, origin=requester.provenance, slack_from=slack_origin(requester),
+            spec,
+            actor,
+            origin=requester.provenance,
+            slack_from=slack_origin(requester),
         )
         text = _confirm(svc, created, "Created", home_channel)
         channel = (requester.provenance or {}).get("channel")
@@ -909,11 +1047,18 @@ __all__ = [
 
 def actions_schedule_repositories(config: Config) -> tuple[str, ...]:
     """The repositories whose GitHub Actions runs may write schedules (``ENV_ACTIONS_SCHEDULE_REPOSITORIES``)."""
-    return tuple(r.strip() for r in (config.get(ENV_ACTIONS_SCHEDULE_REPOSITORIES) or "").split(",") if r.strip())
+    return tuple(
+        r.strip()
+        for r in (config.get(ENV_ACTIONS_SCHEDULE_REPOSITORIES) or "").split(",")
+        if r.strip()
+    )
 
 
 def check_actor(
-    ctx: RuntimeContext, requester: Requester, svc: ScheduleService, actions_repositories: tuple[str, ...]
+    ctx: RuntimeContext,
+    requester: Requester,
+    svc: ScheduleService,
+    actions_repositories: tuple[str, ...],
 ) -> tuple[Actor, Mapping[str, str] | None, Job | None]:
     """Who a check job armed in this run acts as, its provenance, and the check job whose wake-up
     this run is (``None`` when a person started it).
@@ -929,10 +1074,16 @@ def check_actor(
             raise ValueError("a wake-up can only re-arm a check job of its own conversation")
         return parent.created_by, parent.origin, parent
     actor = requester.actor
-    if actor is None or requester.origin in ("message", "scheduled") or actor.actor == TEAM_ACTOR_ID:
+    if (
+        actor is None
+        or requester.origin in ("message", "scheduled")
+        or actor.actor == TEAM_ACTOR_ID
+    ):
         # A check job wakes its conversation as a person, never as the team.
         raise ValueError(NO_CHECK_REQUESTER)
-    if requester.origin == "github-actions" and not actions_schedules_allowed(requester, actions_repositories):
+    if requester.origin == "github-actions" and not actions_schedules_allowed(
+        requester, actions_repositories
+    ):
         raise ValueError("check jobs are not open to GitHub Actions runs from this repository.")
     return actor, requester.provenance, None
 

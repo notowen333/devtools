@@ -89,7 +89,9 @@ _INSTRUCTIONS_DESCRIPTION = (
     "skill's role, pass `agent_type` instead."
 )
 
-_DEFAULT_ROLE_DESCRIPTION = "no role: your `instructions`, if any, and your full tool set (the default)"
+_DEFAULT_ROLE_DESCRIPTION = (
+    "no role: your `instructions`, if any, and your full tool set (the default)"
+)
 
 
 # An ``allowed-tools:`` line anywhere: plain, ``read``-numbered, or inside JSON-escaped output.
@@ -229,7 +231,9 @@ def prepare_input(
 class _StrandlySubagentTool(AgentTool):
     """The SDK tool behind input validation, with child stream events dropped."""
 
-    def __init__(self, inner: AgentTool, offered: frozenset[str], roles: Mapping[str, Preset]) -> None:
+    def __init__(
+        self, inner: AgentTool, offered: frozenset[str], roles: Mapping[str, Preset]
+    ) -> None:
         super().__init__()
         self._inner = inner
         self._offered = offered

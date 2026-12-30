@@ -42,8 +42,23 @@ _NODE_ID_LITERAL_PATTERN = re.compile(r"[A-Z][A-Za-z]*_[a-zA-Z0-9+/=_\-]{4,}")
 # Repo-scoped types that ``github_client._RESOLVE_QUERY`` resolves. Ids with other prefixes are
 # still collected; a known prefix only exempts an all-caps id from the enum filter.
 REPO_SCOPED_PREFIXES = {
-    "PR_", "I_", "IC_", "R_", "RE_", "RC_", "CC_", "D_", "DI_", "DC_", "LA_", "MI_",
-    "PRR_", "PRRC_", "PRRT_", "REF_", "DIC_",
+    "PR_",
+    "I_",
+    "IC_",
+    "R_",
+    "RE_",
+    "RC_",
+    "CC_",
+    "D_",
+    "DI_",
+    "DC_",
+    "LA_",
+    "MI_",
+    "PRR_",
+    "PRRC_",
+    "PRRT_",
+    "REF_",
+    "DIC_",
 }
 
 
@@ -60,9 +75,7 @@ _LEGACY_DECODED_PATTERN = re.compile(r"^\d+:[A-Za-z][A-Za-z0-9]*\d+$")
 _BASE64_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9+/]{8,}={0,2}")
 
 
-_BASE64_ALPHABET = frozenset(
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="
-)
+_BASE64_ALPHABET = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=")
 
 
 _ENUM_LITERAL_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]*$")
@@ -177,7 +190,8 @@ def extract_repository_targets(value: Any) -> list[str]:
             if owner is not None:
                 name = next(
                     (
-                        node[k] for k in _NAME_KEYS
+                        node[k]
+                        for k in _NAME_KEYS
                         if isinstance(node.get(k), str) and node[k] and "/" not in node[k]
                     ),
                     None,
@@ -227,7 +241,9 @@ _FREE_TEXT_NODE_ID_PATTERN = re.compile(
 
 
 def _is_id_key(key: str | None) -> bool:
-    return key is not None and key not in _NON_REFERENCE_ID_KEYS and bool(_ID_KEY_PATTERN.match(key))
+    return (
+        key is not None and key not in _NON_REFERENCE_ID_KEYS and bool(_ID_KEY_PATTERN.match(key))
+    )
 
 
 def collect_node_ids(value: Any) -> list[str]:
@@ -326,7 +342,8 @@ MUTATION_TARGET_ARGUMENTS: dict[str, tuple[str, ...]] = {
     "addPullRequestReviewComment": ("input.pullRequestId", "input.pullRequestReviewId"),
     "addPullRequestReviewThread": ("input.pullRequestId", "input.pullRequestReviewId"),
     "addPullRequestReviewThreadReply": (
-        "input.pullRequestReviewThreadId", "input.pullRequestReviewId",
+        "input.pullRequestReviewThreadId",
+        "input.pullRequestReviewId",
     ),
     "updatePullRequestReviewComment": ("input.pullRequestReviewCommentId",),
     "deletePullRequestReviewComment": ("input.id",),
@@ -394,7 +411,9 @@ def _check_mutation_fields(
             continue
         paths = MUTATION_TARGET_ARGUMENTS.get(field.name)
         if paths is None:
-            logger.warning("blocked mutation: field %r is not on the mutation allow-list", field.name)
+            logger.warning(
+                "blocked mutation: field %r is not on the mutation allow-list", field.name
+            )
             return (
                 f"Blocked: mutation '{field.name}' is not on the use_github mutation allow-list, "
                 f"so its target repository cannot be verified."
@@ -410,7 +429,9 @@ def _check_mutation_fields(
             )
         present = [(path, value) for path, value in values if isinstance(value, str) and value]
         if not present:
-            logger.warning("blocked mutation: %r names no target (%s)", field.name, ", ".join(paths))
+            logger.warning(
+                "blocked mutation: %r names no target (%s)", field.name, ", ".join(paths)
+            )
             return (
                 f"Blocked: cannot verify the target repository for '{field.name}'. Set "
                 f"{' or '.join(paths)} to an object in an allowed repository ({allowed_str})."
@@ -425,7 +446,11 @@ def _check_mutation_fields(
             if owner is None or not _target_allowed(owner, allowed_owners):
                 logger.warning(
                     "blocked mutation: %s.%s=%r resolves to %r, not in the allowed list (%s)",
-                    field.name, path, value, owner, allowed_str,
+                    field.name,
+                    path,
+                    value,
+                    owner,
+                    allowed_str,
                 )
                 return (
                     f"Blocked: cannot verify that '{field.name}' targets an allowed repository: "
@@ -463,7 +488,9 @@ def validate_owner(
         is_mutative = is_mutative or document is None or document.has_mutation
 
     if not allowed_owners:
-        return ("Blocked: no repository access policy configured." if is_mutative else None), explicit
+        return (
+            "Blocked: no repository access policy configured." if is_mutative else None
+        ), explicit
 
     allowed_str = ", ".join(sorted(allowed_owners))
 
@@ -472,7 +499,9 @@ def validate_owner(
         if explicit_target is not None and not _target_allowed(explicit_target, allowed_owners):
             # Escape the untrusted explicit target with %r so newlines cannot forge log entries.
             logger.warning(
-                "blocked call: target %r is not in the allowed list (%s)", explicit_target, allowed_str
+                "blocked call: target %r is not in the allowed list (%s)",
+                explicit_target,
+                allowed_str,
             )
             return (
                 f"Blocked: target '{explicit_target}' is not in the allowed list ({allowed_str})."
@@ -570,9 +599,9 @@ def validate_owner(
 
     # Report a target the throttle counts (one allowed only through a repo glob) ahead of a bare
     # allowed owner, so an exempt target in one root field cannot hide a counted one in another.
-    verified = list(
-        dict.fromkeys([o for o in resolve_map.values() if o] + named_targets)
-    ) or ([explicit] if explicit else [])
+    verified = list(dict.fromkeys([o for o in resolve_map.values() if o] + named_targets)) or (
+        [explicit] if explicit else []
+    )
     bare = {o.lower() for o in allowed_owners if "/" not in o}
     counted = [t for t in verified if t.split("/", 1)[0].lower() not in bare]
     reported = counted or verified
@@ -627,9 +656,26 @@ def invalidate_throttle_cache() -> None:
 
 _REST_REPO_FAMILIES = frozenset(
     {
-        "pulls", "compare", "contents", "git", "actions", "commits", "issues", "releases",
-        "branches", "labels", "milestones", "collaborators", "invitations", "check-runs",
-        "check-suites", "languages", "topics", "tags", "readme", "forks",
+        "pulls",
+        "compare",
+        "contents",
+        "git",
+        "actions",
+        "commits",
+        "issues",
+        "releases",
+        "branches",
+        "labels",
+        "milestones",
+        "collaborators",
+        "invitations",
+        "check-runs",
+        "check-suites",
+        "languages",
+        "topics",
+        "tags",
+        "readme",
+        "forks",
     }
 )
 
@@ -737,9 +783,7 @@ def validate_rest_path(
 
     if allowed_owners and not _target_allowed(target, allowed_owners):
         allowed_str = ", ".join(sorted(allowed_owners))
-        return (
-            f"Blocked: target '{target}' is not in the allowed list ({allowed_str})."
-        ), None
+        return (f"Blocked: target '{target}' is not in the allowed list ({allowed_str})."), None
     return None, target
 
 
