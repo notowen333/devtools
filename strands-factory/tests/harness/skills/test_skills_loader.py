@@ -292,7 +292,9 @@ async def test_activating_the_largest_skill_returns_its_full_text(tmp_path):
 
     name, instructions = _largest_skill()
     assert len(instructions) > 4 * 1_500  # over the context manager's truncation threshold
-    big = "x" * len(instructions)
+    from strandly.core.constants import CONTEXT_TRUNCATE_THRESHOLD_TOKENS
+
+    big = "x" * max(len(instructions), 8 * CONTEXT_TRUNCATE_THRESHOLD_TOKENS)  # a shell result the pipeline cuts
     model = ScriptedModel(
         tool_use_events("skills", "tu-skill", json.dumps({"skill_name": name})),
         tool_use_events("shell", "tu-shell", json.dumps({"command": f"printf '{big}'"})),

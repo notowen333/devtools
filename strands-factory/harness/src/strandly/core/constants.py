@@ -98,7 +98,7 @@ SKILLS_TOOL_NAME = "skills"
 # The SDK "auto" context-manager pipeline, rebuilt in core/agent.py so `skills` results are exempt
 # from the truncation: tool results over the threshold become a preview, summarization at the
 # utilization.
-CONTEXT_TRUNCATE_THRESHOLD_TOKENS = 1_500
+CONTEXT_TRUNCATE_THRESHOLD_TOKENS = 5_000
 CONTEXT_TRUNCATE_PREVIEW_TOKENS = 750
 CONTEXT_SUMMARIZE_UTILIZATION = "85%"
 # A user message's text block over this many tokens (an oversized paste: a log, a dump) is cut to
@@ -137,7 +137,7 @@ STRANDS_ORG_OWNERS: tuple[str, ...] = ()
 
 # --- context management ---
 # Context management is context_manager="auto" (set in agent.py): the SDK preset — tool results
-# over 1,500 tokens eagerly cut to a 750-token preview (original behind `retrieve_context`), then
+# over 5,000 tokens eagerly cut to a 750-token preview (original behind `retrieve_context`), then
 # summarization at 85% utilization.
 
 # --- session (short-term memory: SnapshotSessionManager over a Storage — memory/session.py) ---
