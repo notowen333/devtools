@@ -139,8 +139,9 @@ def assemble_agent(
         for name in harness_defaults.DEFAULT_BUILTIN_TOOLS
         if name not in _EXCLUDED_BUILTIN_TOOLS
         and (allowed_tools is None or name in allowed_tools or name in UNSCOPED_BUILTIN_TOOLS)
-        # Naming web_search for a model without search raises in create_harness.
-        and (name != "web_search" or supports_web_search(model))
+        # Naming web_search for a model without search raises in create_harness. With a Perplexity
+        # key, build_tools supplies web_search instead.
+        and (name != "web_search" or (supports_web_search(model) and not config.perplexity_api_key))
     ]
 
     github_login = resolve_self_login(config.github_token)
