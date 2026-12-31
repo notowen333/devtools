@@ -52,15 +52,21 @@ class _Model(ScriptedModel):
 
     async def stream(self, messages, tool_specs=None, system_prompt=None, *args, **kwargs):  # type: ignore[override]
         if any(_GUARD in (block.get("text") or "") for block in messages[-1]["content"]):
-            self.summary_requests.append({"tool_specs": tool_specs or [], "system_prompt": system_prompt})
+            self.summary_requests.append(
+                {"tool_specs": tool_specs or [], "system_prompt": system_prompt}
+            )
             for ev in text_events("SUMMARY: the user asked for large outputs."):
                 yield ev
             return
         tokens = await self.count_tokens(messages)
         async for ev in super().stream(messages, tool_specs, system_prompt, *args, **kwargs):
             yield ev
-        yield {"metadata": {"usage": {"inputTokens": tokens, "outputTokens": 1, "totalTokens": tokens + 1},
-                            "metrics": {"latencyMs": 1}}}
+        yield {
+            "metadata": {
+                "usage": {"inputTokens": tokens, "outputTokens": 1, "totalTokens": tokens + 1},
+                "metrics": {"latencyMs": 1},
+            }
+        }
 
 
 def _result_text(agent: Agent, tool_use_id: str) -> str:
@@ -74,7 +80,9 @@ def _result_text(agent: Agent, tool_use_id: str) -> str:
 @pytest.mark.asyncio
 async def test_a_large_result_becomes_a_preview_and_a_skills_result_stays_whole():
     model = _Model(tool_use_events("big", "t1"), tool_use_events("skills", "t2"), text_events("ok"))
-    agent = Agent(model=model, tools=[big, skills], context_manager=_context_manager(), callback_handler=None)
+    agent = Agent(
+        model=model, tools=[big, skills], context_manager=_context_manager(), callback_handler=None
+    )
 
     await agent.invoke_async("go")
 
@@ -85,7 +93,9 @@ async def test_a_large_result_becomes_a_preview_and_a_skills_result_stays_whole(
 @pytest.mark.asyncio
 async def test_a_web_search_result_stays_whole():
     model = _Model(tool_use_events("web_search", "t1"), text_events("ok"))
-    agent = Agent(model=model, tools=[web_search], context_manager=_context_manager(), callback_handler=None)
+    agent = Agent(
+        model=model, tools=[web_search], context_manager=_context_manager(), callback_handler=None
+    )
 
     await agent.invoke_async("go")
 
@@ -93,11 +103,31 @@ async def test_a_web_search_result_stays_whole():
 
 
 @pytest.mark.asyncio
+async def test_the_search_evals_cut_leg_truncates_web_search():
+    model = _Model(tool_use_events("web_search", "t1"), text_events("ok"))
+    agent = Agent(
+        model=model,
+        tools=[web_search],
+        context_manager=_context_manager(cut_web_search=True),
+        callback_handler=None,
+    )
+
+    await agent.invoke_async("go")
+
+    assert len(_result_text(agent, "t1")) < len(_BIG) // 4
+
+
+@pytest.mark.asyncio
 async def test_high_utilization_summarizes_the_oldest_turns_with_the_agents_own_request():
     turns = 10
     model = _Model(*[text_events(f"answer {i} " + "x" * 4000) for i in range(turns)])
-    agent = Agent(model=model, system_prompt="be brief", tools=[big], context_manager=_context_manager(),
-                  callback_handler=None)
+    agent = Agent(
+        model=model,
+        system_prompt="be brief",
+        tools=[big],
+        context_manager=_context_manager(),
+        callback_handler=None,
+    )
 
     for i in range(turns):
         await agent.invoke_async(f"turn {i} " + "y" * 4000)
@@ -108,7 +138,9 @@ async def test_high_utilization_summarizes_the_oldest_turns_with_the_agents_own_
     assert request["system_prompt"] == "be brief"
     assert "big" in [spec["name"] for spec in request["tool_specs"]]
     texts = [block.get("text", "") for message in agent.messages for block in message["content"]]
-    assert any(text.startswith("[Summarized: ") and "SUMMARY: the user asked" in text for text in texts)
+    assert any(
+        text.startswith("[Summarized: ") and "SUMMARY: the user asked" in text for text in texts
+    )
     assert len(agent.messages) < 2 * turns
     # Alternation holds and the latest exchanges are kept verbatim.
     roles = [message["role"] for message in agent.messages]
@@ -135,8 +167,11 @@ _PASTE = "".join(f"pasted log line {i:05d}\n" for i in range(4_000))  # ~23k tok
 @pytest.mark.asyncio
 async def test_an_oversized_user_paste_is_offloaded_and_retrievable_by_line():
     first = _Recording(text_events("ok"))
-    agent = Agent(model=first, context_manager=_context_manager(user_text_threshold=10_000),
-                  callback_handler=None)
+    agent = Agent(
+        model=first,
+        context_manager=_context_manager(user_text_threshold=10_000),
+        callback_handler=None,
+    )
     await agent.invoke_async("What failed?\n" + _PASTE)
 
     [sent] = [b["text"] for b in first.calls[0][-1]["content"] if "text" in b]

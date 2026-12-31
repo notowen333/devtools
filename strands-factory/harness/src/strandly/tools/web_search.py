@@ -35,6 +35,16 @@ _SNIPPET_CHARS = 500  # the harness tool's excerpt length, so both indexes read 
 _TAIL_SNIPPET_CHARS = 150
 # Bounds an excerpt Perplexity sized with max_tokens_per_page, at a generous characters-per-token.
 _CHARS_PER_TOKEN = 5
+# The tool's description, byte for byte what the docstring below produced before it was set here.
+_DESCRIPTION = (
+    "Search the web and return the top results as numbered sources with a short excerpt each.\n\n"
+    "Each search runs on two independent web indexes; their results are merged into one list with\n"
+    "repeated links removed."
+)
+_CITE_RULE = (
+    " Before citing details from a page that only one of the two indexes returned, fetch the page "
+    "to confirm them."
+)
 
 
 class SearchResult(TypedDict):
@@ -92,7 +102,11 @@ def _padded(results: list[SearchResult], other: int) -> list[SearchResult | None
 
 
 def format_results(
-    results: list[SearchResult], note: str | None = None, *, full: int | None = None
+    results: list[SearchResult],
+    note: str | None = None,
+    *,
+    full: int | None = None,
+    found_by: list[str] | None = None,
 ) -> str:
     """The harness tool's ``Sources:`` list, headed to say it comes from two indexes.
 
@@ -100,12 +114,17 @@ def format_results(
         results: The merged results, best first.
         note: A line to add after the list.
         full: How many leading results keep their whole excerpt; the rest get a short one.
+        found_by: Per result, which index returned it; shown after its link when given.
     """
     if not results:
         return "No results." + (f" {note}" if note else "")
-    lines = ["Sources (from two search indexes):"]
+    if found_by is None:
+        lines = ["Sources (from two search indexes):"]
+    else:
+        lines = ["Sources (from two search indexes; each result says which index returned it):"]
     for number, result in enumerate(results, 1):
-        lines.append(f"{number}. {_clean(result['title'])} — {result['url']}")
+        label = f" (found by: {found_by[number - 1]})" if found_by is not None else ""
+        lines.append(f"{number}. {_clean(result['title'])} — {result['url']}{label}")
         snippet = result["snippet"]
         if full is not None and number > full:
             snippet = _clean(snippet, _TAIL_SNIPPET_CHARS)
@@ -243,6 +262,8 @@ def make_web_search(
     indexes: tuple[Any, Any] | None = None,
     short_tail: bool = False,
     excerpt_tokens: int | None = None,
+    labels: bool = False,
+    cite_rule: bool = False,
 ) -> Any:
     """Build ``web_search`` over AgentCore web search and Perplexity.
 
@@ -252,13 +273,17 @@ def make_web_search(
         short_tail: Shorten excerpts past the first ``max_results`` entries.
         excerpt_tokens: Have Perplexity extract up to this many tokens per result, instead of
             cutting its default excerpt to the harness tool's length.
+        labels: Say after each link which index returned it: both, AgentCore or Perplexity.
+        cite_rule: Add a line to the description asking to fetch single-index pages before citing them.
     """
     agentcore, perplexity = (
         _Backend(i)
         for i in (indexes or (_AgentCore(), _Perplexity(perplexity_api_key, excerpt_tokens)))
     )
 
-    @tool(name=WEB_SEARCH_TOOL_NAME)
+    description = _DESCRIPTION + (_CITE_RULE if cite_rule else "")
+
+    @tool(name=WEB_SEARCH_TOOL_NAME, description=description)
     async def web_search(query: str, max_results: int = 5) -> str:
         """Search the web and return the top results as numbered sources with a short excerpt each.
 
@@ -288,6 +313,18 @@ def make_web_search(
         note = None
         if first is None or second is None:
             note = "(One of the two search indexes failed for this search; these results are from the other.)"
-        return format_results(merged, note, full=count if short_tail else None)
+        found_by = None
+        if labels:
+            in_first = {_url_key(r["url"]) for r in first or []}
+            in_second = {_url_key(r["url"]) for r in second or []}
+            found_by = [
+                "both"
+                if (key := _url_key(r["url"])) in in_first and key in in_second
+                else "AgentCore"
+                if key in in_first
+                else "Perplexity"
+                for r in merged
+            ]
+        return format_results(merged, note, full=count if short_tail else None, found_by=found_by)
 
     return web_search

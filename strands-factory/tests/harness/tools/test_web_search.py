@@ -256,6 +256,10 @@ async def test_perplexity_sizes_its_own_excerpt(monkeypatch):
         ("eval-search-w-base-case-1", False, "strands_harness.tools.web_fetch"),
         ("eval-search-w-p-long-case-1", True, "strands_harness.tools.web_fetch"),
         ("eval-search-w-p-read-case-1", True, "strandly.tools.context_fetch"),
+        ("eval-search-w-p-ctl-case-1", True, "strands_harness.tools.web_fetch"),
+        ("eval-search-w-p-lab-case-1", True, "strands_harness.tools.web_fetch"),
+        ("eval-search-w-p-rule-case-1", True, "strands_harness.tools.web_fetch"),
+        ("eval-search-w-p-cut-case-1", True, "strands_harness.tools.web_fetch"),
         ("someone-else", True, "strands_harness.tools.web_fetch"),
     ],
 )
@@ -296,3 +300,51 @@ async def test_context_fetch_falls_back_to_curl(monkeypatch):
 
     assert await tool._tool_func(url="https://example.com/x", tool_context=_Ctx()) == "page text"
     assert curl == ["https://example.com/x"]
+
+
+class _FixedIndex:
+    def __init__(self, name: str, results: list[dict[str, str]]) -> None:
+        self.name, self.results = name, results
+
+    async def search(self, query: str, max_results: int) -> list[dict[str, str]]:
+        return self.results
+
+
+@pytest.mark.asyncio
+async def test_labels_say_which_index_returned_each_result():
+    agentcore = _FixedIndex(
+        "agentcore",
+        [
+            {"title": "A", "url": "https://a.com/x", "snippet": "a"},
+            {"title": "S", "url": "https://s.com/x", "snippet": "s"},
+        ],
+    )
+    perplexity = _FixedIndex(
+        "perplexity",
+        [
+            {"title": "P", "url": "https://p.com/x", "snippet": "p"},
+            {"title": "S", "url": "https://www.s.com/x/", "snippet": "ss"},
+        ],
+    )
+    tool = ws.make_web_search("k", indexes=(agentcore, perplexity), labels=True)
+
+    out = await tool._tool_func(query="q")
+
+    assert (
+        out.splitlines()[0]
+        == "Sources (from two search indexes; each result says which index returned it):"
+    )
+    assert "https://a.com/x (found by: AgentCore)" in out
+    assert "https://p.com/x (found by: Perplexity)" in out
+    assert "https://s.com/x (found by: both)" in out
+
+
+def test_only_the_rule_leg_asks_to_fetch_single_index_pages():
+    rule = "fetch the page to confirm them"
+    assert rule in ws.make_web_search("k", labels=True, cite_rule=True).tool_spec["description"]
+    assert rule not in ws.make_web_search("k", labels=True).tool_spec["description"]
+    assert (
+        ws.make_web_search("k")
+        .tool_spec["description"]
+        .endswith("merged into one list with\nrepeated links removed.")
+    )

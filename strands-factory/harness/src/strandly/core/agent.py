@@ -281,7 +281,9 @@ def assemble_agent(
         storage=ReadableStash(
             session_storage if session_storage is not None else InMemoryStorage()
         ),
-        context_manager=_context_manager(config.user_text_offload_tokens),
+        context_manager=_context_manager(
+            config.user_text_offload_tokens, cut_web_search=leg == "cut"
+        ),
         # Long-term memory is Strandly's AgentCore manager, not the harness's local files.
         memory=False,
         memory_manager=memory_manager,
@@ -332,7 +334,9 @@ def _model_settings(model: Any) -> tuple[str, str]:
     return str(config.get("model_id") or "-"), label
 
 
-def _context_manager(user_text_threshold: int = CONTEXT_USER_TEXT_THRESHOLD_TOKENS) -> Any:
+def _context_manager(
+    user_text_threshold: int = CONTEXT_USER_TEXT_THRESHOLD_TOKENS, *, cut_web_search: bool = False
+) -> Any:
     """The SDK's ``"auto"`` pipeline, except ``skills`` and ``web_search`` results are never truncated.
 
     Tool results over the threshold are cut to a preview as they land, as is a user text block over
@@ -341,12 +345,16 @@ def _context_manager(user_text_threshold: int = CONTEXT_USER_TEXT_THRESHOLD_TOKE
     """
     from strands.context_manager import ContextManager, Offload
 
+    # Experiment only: the search eval's "cut" leg truncates web_search like any other tool.
+    exempt = [f"!tool::{SKILLS_TOOL_NAME}"] + (
+        [] if cut_web_search else [f"!tool::{WEB_SEARCH_TOOL_NAME}"]
+    )
     return ContextManager(
         strategies=[
             Offload.truncate(
                 # web_search output is bounded (at most 20 results of 500 characters), and a preview
                 # would hide the middle of a merged list.
-                [f"!tool::{SKILLS_TOOL_NAME}", f"!tool::{WEB_SEARCH_TOOL_NAME}"],
+                exempt,
                 {"preview_tokens": CONTEXT_TRUNCATE_PREVIEW_TOKENS},
             ).when(block_threshold=CONTEXT_TRUNCATE_THRESHOLD_TOKENS),
             Offload.truncate(

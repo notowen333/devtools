@@ -9,6 +9,12 @@ _PREFIXES = {
     "eval-search-w-p-long-": "long",
     "eval-search-w-p-read-": "read",
     "eval-search-w-p-tail-": "tail",
+    # The final run: the long leg again, with index labels, with labels and the citing rule, and
+    # the first merged setup (harness-length excerpts, web_search results cut like any tool's).
+    "eval-search-w-p-ctl-": "long",
+    "eval-search-w-p-lab-": "lab",
+    "eval-search-w-p-rule-": "rule",
+    "eval-search-w-p-cut-": "cut",
 }
 
 #: Tokens of Perplexity-extracted text per result in the ``long`` and ``read`` legs.

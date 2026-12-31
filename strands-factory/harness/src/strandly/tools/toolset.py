@@ -68,7 +68,11 @@ def build_tools(
             make_web_search(
                 config.perplexity_api_key,
                 short_tail=leg == "tail",
-                excerpt_tokens=LONG_EXCERPT_TOKENS if leg in ("long", "read") else None,
+                excerpt_tokens=LONG_EXCERPT_TOKENS
+                if leg in ("long", "read", "lab", "rule")
+                else None,
+                labels=leg in ("lab", "rule"),
+                cite_rule=leg == "rule",
             )
         )
     # Replaces the harness web_fetch, which core/agent.py leaves out for this leg.
