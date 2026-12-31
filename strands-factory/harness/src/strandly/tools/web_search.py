@@ -45,6 +45,11 @@ _CITE_RULE = (
     " Before citing details from a page that only one of the two indexes returned, fetch the page "
     "to confirm them."
 )
+_MUST_RULE = (
+    " IMPORTANT: It is paramount that you fetch every page only one of the two indexes returned "
+    "before citing it. Never cite such a page from its excerpt alone. These excerpts are incomplete, "
+    "and answers built from them contain incorrect information."
+)
 
 
 class SearchResult(TypedDict):
@@ -264,6 +269,8 @@ def make_web_search(
     excerpt_tokens: int | None = None,
     labels: bool = False,
     cite_rule: bool = False,
+    must_rule: bool = False,
+    perplexity_only_chars: int | None = None,
 ) -> Any:
     """Build ``web_search`` over AgentCore web search and Perplexity.
 
@@ -275,13 +282,18 @@ def make_web_search(
             cutting its default excerpt to the harness tool's length.
         labels: Say after each link which index returned it: both, AgentCore or Perplexity.
         cite_rule: Add a line to the description asking to fetch single-index pages before citing them.
+        must_rule: Add a firmer version of that line, stating why.
+        perplexity_only_chars: Cut the excerpt of each result only Perplexity returned to this many
+            characters; 0 leaves only its title and link.
     """
     agentcore, perplexity = (
         _Backend(i)
         for i in (indexes or (_AgentCore(), _Perplexity(perplexity_api_key, excerpt_tokens)))
     )
 
-    description = _DESCRIPTION + (_CITE_RULE if cite_rule else "")
+    description = (
+        _DESCRIPTION + (_CITE_RULE if cite_rule else "") + (_MUST_RULE if must_rule else "")
+    )
 
     @tool(name=WEB_SEARCH_TOOL_NAME, description=description)
     async def web_search(query: str, max_results: int = 5) -> str:
@@ -314,9 +326,13 @@ def make_web_search(
         if first is None or second is None:
             note = "(One of the two search indexes failed for this search; these results are from the other.)"
         found_by = None
+        in_first = {_url_key(r["url"]) for r in first or []}
+        in_second = {_url_key(r["url"]) for r in second or []}
+        if perplexity_only_chars is not None:
+            for r in merged:
+                if _url_key(r["url"]) not in in_first:
+                    r["snippet"] = r["snippet"][:perplexity_only_chars]
         if labels:
-            in_first = {_url_key(r["url"]) for r in first or []}
-            in_second = {_url_key(r["url"]) for r in second or []}
             found_by = [
                 "both"
                 if (key := _url_key(r["url"])) in in_first and key in in_second

@@ -260,6 +260,9 @@ async def test_perplexity_sizes_its_own_excerpt(monkeypatch):
         ("eval-search-w-p-lab-case-1", True, "strands_harness.tools.web_fetch"),
         ("eval-search-w-p-rule-case-1", True, "strands_harness.tools.web_fetch"),
         ("eval-search-w-p-cut-case-1", True, "strands_harness.tools.web_fetch"),
+        ("eval-search-w-p-must-case-1", True, "strands_harness.tools.web_fetch"),
+        ("eval-search-w-p-noex-case-1", True, "strands_harness.tools.web_fetch"),
+        ("eval-search-w-p-prev-case-1", True, "strands_harness.tools.web_fetch"),
         ("someone-else", True, "strands_harness.tools.web_fetch"),
     ],
 )
@@ -348,3 +351,38 @@ def test_only_the_rule_leg_asks_to_fetch_single_index_pages():
         .tool_spec["description"]
         .endswith("merged into one list with\nrepeated links removed.")
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("chars", "shown"), [(0, None), (3, "ppp")])
+async def test_perplexity_only_excerpts_are_cut(chars, shown):
+    agentcore = _FixedIndex(
+        "agentcore",
+        [
+            {"title": "A", "url": "https://a.com/x", "snippet": "aaaaa"},
+            {"title": "S", "url": "https://s.com/x", "snippet": "s"},
+        ],
+    )
+    perplexity = _FixedIndex(
+        "perplexity",
+        [
+            {"title": "P", "url": "https://p.com/x", "snippet": "ppppp"},
+            {"title": "S", "url": "https://www.s.com/x/", "snippet": "sssss"},
+        ],
+    )
+    tool = ws.make_web_search("k", indexes=(agentcore, perplexity), perplexity_only_chars=chars)
+
+    lines = (await tool._tool_func(query="q")).splitlines()
+
+    after_p = lines[lines.index("2. P — https://p.com/x") + 1]
+    assert after_p == f"   {shown}" if shown else after_p.startswith("3. ")
+    assert "   aaaaa" in lines
+    assert "   sssss" in lines  # a page both indexes returned keeps its longer excerpt
+
+
+def test_only_the_must_leg_has_the_firm_rule():
+    firm = (
+        "IMPORTANT: It is paramount that you fetch every page only one of the two indexes returned"
+    )
+    assert firm in ws.make_web_search("k", labels=True, must_rule=True).tool_spec["description"]
+    assert firm not in ws.make_web_search("k", labels=True, cite_rule=True).tool_spec["description"]

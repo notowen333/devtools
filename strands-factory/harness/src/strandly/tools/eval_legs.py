@@ -15,6 +15,11 @@ _PREFIXES = {
     "eval-search-w-p-lab-": "lab",
     "eval-search-w-p-rule-": "rule",
     "eval-search-w-p-cut-": "cut",
+    # The last run: labels with a firmer citing rule; and the long leg with the excerpts of
+    # Perplexity-only results removed, or cut to a 200-character preview.
+    "eval-search-w-p-must-": "must",
+    "eval-search-w-p-noex-": "noex",
+    "eval-search-w-p-prev-": "prev",
 }
 
 #: Tokens of Perplexity-extracted text per result in the ``long`` and ``read`` legs.
