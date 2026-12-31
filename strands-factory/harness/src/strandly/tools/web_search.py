@@ -33,6 +33,8 @@ _SNIPPET_CHARS = 500  # the harness tool's excerpt length, so both indexes read 
 # Past the first max_results entries, excerpts shrink so the list carries about the harness
 # tool's amount of excerpt text while keeping every link.
 _TAIL_SNIPPET_CHARS = 150
+# Bounds an excerpt Perplexity sized with max_tokens_per_page, at a generous characters-per-token.
+_CHARS_PER_TOKEN = 5
 
 
 class SearchResult(TypedDict):
@@ -172,15 +174,24 @@ class _Perplexity:
 
     name = "perplexity"
 
-    def __init__(self, api_key: str) -> None:
+    def __init__(self, api_key: str, excerpt_tokens: int | None = None) -> None:
         self._api_key = api_key
+        self._excerpt_tokens = excerpt_tokens
 
     async def search(self, query: str, max_results: int) -> list[SearchResult]:
         async with httpx.AsyncClient(timeout=_TIMEOUT_SECONDS) as client:
             response = await client.post(
                 _PERPLEXITY_URL,
                 headers={"Authorization": f"Bearer {self._api_key}"},
-                json={"query": query, "max_results": max_results},
+                json={
+                    "query": query,
+                    "max_results": max_results,
+                    **(
+                        {"max_tokens_per_page": self._excerpt_tokens}
+                        if self._excerpt_tokens
+                        else {}
+                    ),
+                },
             )
         if response.status_code in (401, 403):
             raise _Unavailable(f"HTTP {response.status_code}: the API key was refused")
@@ -189,7 +200,12 @@ class _Perplexity:
             {
                 "title": _clean(item.get("title") or item.get("url")),
                 "url": item.get("url", ""),
-                "snippet": _clean(item.get("snippet"), _SNIPPET_CHARS),
+                "snippet": _clean(
+                    item.get("snippet"),
+                    self._excerpt_tokens * _CHARS_PER_TOKEN
+                    if self._excerpt_tokens
+                    else _SNIPPET_CHARS,
+                ),
             }
             for item in response.json().get("results", [])
             if item.get("url")
@@ -226,6 +242,7 @@ def make_web_search(
     *,
     indexes: tuple[Any, Any] | None = None,
     short_tail: bool = False,
+    excerpt_tokens: int | None = None,
 ) -> Any:
     """Build ``web_search`` over AgentCore web search and Perplexity.
 
@@ -233,9 +250,12 @@ def make_web_search(
         perplexity_api_key: The Perplexity Search API key. It stays in this process.
         indexes: Replacement (AgentCore, Perplexity) indexes, for tests.
         short_tail: Shorten excerpts past the first ``max_results`` entries.
+        excerpt_tokens: Have Perplexity extract up to this many tokens per result, instead of
+            cutting its default excerpt to the harness tool's length.
     """
     agentcore, perplexity = (
-        _Backend(i) for i in (indexes or (_AgentCore(), _Perplexity(perplexity_api_key)))
+        _Backend(i)
+        for i in (indexes or (_AgentCore(), _Perplexity(perplexity_api_key, excerpt_tokens)))
     )
 
     @tool(name=WEB_SEARCH_TOOL_NAME)

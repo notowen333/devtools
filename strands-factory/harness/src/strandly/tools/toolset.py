@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from strandly.core.constants import SUBAGENT_MAX_DEPTH
 from strandly.core.context import is_team_run
+from strandly.tools.eval_legs import LONG_EXCERPT_TOKENS, eval_leg
 from strandly.tools.subagent import SUBAGENT_TOOL_NAME, make_subagent_tool
 
 logger = logging.getLogger(__name__)
@@ -28,9 +29,6 @@ if TYPE_CHECKING:
 
     from strandly.core.config import Config
     from strandly.core.context import RuntimeContext
-
-
-_SHORT_TAIL_SESSION_PREFIX = "eval-search-w-p-tail-"
 
 
 def build_tools(
@@ -62,13 +60,22 @@ def build_tools(
 
     # web_search over AgentCore and Perplexity replaces the harness's AgentCore-only tool (see
     # core/agent.py). A read-only lookup, so no scope removes it.
-    if config.perplexity_api_key:
+    leg = eval_leg(ctx.session_id)
+    if config.perplexity_api_key and leg != "base":
         from strandly.tools.web_search import make_web_search
 
-        # Experiment only: the search eval's short-tail arm names its sessions with this prefix, so
-        # one deployment serves both of its arms.
-        short_tail = (ctx.session_id or "").startswith(_SHORT_TAIL_SESSION_PREFIX)
-        tools.append(make_web_search(config.perplexity_api_key, short_tail=short_tail))
+        tools.append(
+            make_web_search(
+                config.perplexity_api_key,
+                short_tail=leg == "tail",
+                excerpt_tokens=LONG_EXCERPT_TOKENS if leg in ("long", "read") else None,
+            )
+        )
+    # Replaces the harness web_fetch, which core/agent.py leaves out for this leg.
+    if config.perplexity_api_key and leg == "read" and allowed("web_fetch"):
+        from strandly.tools.context_fetch import make_context_web_fetch
+
+        tools.append(make_context_web_fetch(config.perplexity_api_key))
 
     # GitHub — only when a token is configured. `use_github` is universal GraphQL access and the
     # only on-demand GitHub surface. GitHub *thread* enrichment for issue/PR/discussion URLs is

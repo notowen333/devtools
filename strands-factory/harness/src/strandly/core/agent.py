@@ -125,6 +125,7 @@ def assemble_agent(
     from strandly.skills import loader as skill_loader
     from strandly.skills.goals import SkillGoals, builtin_goals
     from strandly.skills.loader import build_skills_plugin
+    from strandly.tools.eval_legs import eval_leg
     from strandly.tools.github import resolve_self_login
 
     if sandbox is None:
@@ -135,6 +136,10 @@ def assemble_agent(
         model, effort = config.model, effort if effort is not None else config.effort
     elif effort is None:
         effort = "auto"
+    # Experiment only: search-eval sessions pick their leg by session id (tools/eval_legs.py).
+    leg = eval_leg(ctx.session_id)
+    merged_search = bool(config.perplexity_api_key) and leg != "base"
+    context_fetch = bool(config.perplexity_api_key) and leg == "read"
     builtin_tools = [
         name
         for name in harness_defaults.DEFAULT_BUILTIN_TOOLS
@@ -142,7 +147,8 @@ def assemble_agent(
         and (allowed_tools is None or name in allowed_tools or name in UNSCOPED_BUILTIN_TOOLS)
         # Naming web_search for a model without search raises in create_harness. With a Perplexity
         # key, build_tools supplies web_search instead.
-        and (name != "web_search" or (supports_web_search(model) and not config.perplexity_api_key))
+        and (name != "web_search" or (supports_web_search(model) and not merged_search))
+        and not (name == "web_fetch" and context_fetch)
     ]
 
     github_login = resolve_self_login(config.github_token)
@@ -152,7 +158,11 @@ def assemble_agent(
     if expected_login and config.github_token and not github_login:
         raise ValueError("Cannot verify configured GitHub identity against its credential")
 
-    packs = tuple(item.strip() for item in (config.get("STRANDLY_SKILL_PACKS") or "").split(",") if item.strip())
+    packs = tuple(
+        item.strip()
+        for item in (config.get("STRANDLY_SKILL_PACKS") or "").split(",")
+        if item.strip()
+    )
     skill_root = skills_source_dir(Path(skill_loader.__file__).parent, packs)
     tools = build_tools(
         config,
@@ -177,7 +187,9 @@ def assemble_agent(
         plugins += [
             SkillGoals(goals=builtin_goals(skill_root)),
             build_goal_loop(),
-            Attachments(sandbox, bucket := session_bucket(config), build_transcriber(config, bucket)),
+            Attachments(
+                sandbox, bucket := session_bucket(config), build_transcriber(config, bucket)
+            ),
         ]
 
     # Only the top agent of a named session persists. Subagents are built with a session-less
@@ -266,7 +278,9 @@ def assemble_agent(
         session_manager=session_manager,
         # Offloaded tool results go to the session store; without it the SDK keeps them in memory
         # and inlines all of them into every snapshot write. Subagents stash in memory.
-        storage=ReadableStash(session_storage if session_storage is not None else InMemoryStorage()),
+        storage=ReadableStash(
+            session_storage if session_storage is not None else InMemoryStorage()
+        ),
         context_manager=_context_manager(config.user_text_offload_tokens),
         # Long-term memory is Strandly's AgentCore manager, not the harness's local files.
         memory=False,
@@ -293,7 +307,13 @@ def assemble_agent(
 
 
 # Request fields the harness maps ``effort`` onto, per provider.
-_REASONING_FIELDS = ("thinking", "output_config", "reasoning", "reasoning_effort", "reasoningConfig")
+_REASONING_FIELDS = (
+    "thinking",
+    "output_config",
+    "reasoning",
+    "reasoning_effort",
+    "reasoningConfig",
+)
 
 
 def _model_settings(model: Any) -> tuple[str, str]:

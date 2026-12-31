@@ -228,3 +228,71 @@ def test_agentcore_retries_throttling_with_backoff(monkeypatch):
     with pytest.raises(RuntimeError):
         ws._AgentCore()._search("q", 1)
     assert seen["config"].retries == {"total_max_attempts": 6, "mode": "adaptive"}
+
+
+@pytest.mark.asyncio
+async def test_perplexity_sizes_its_own_excerpt(monkeypatch):
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = request.read()
+        return httpx.Response(
+            200, json={"results": [{"title": "T", "url": "https://p.com", "snippet": "x " * 2000}]}
+        )
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        ws.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw)
+    )
+    results = await ws._Perplexity("k", excerpt_tokens=250).search("q", 3)
+    assert b'"max_tokens_per_page":250' in seen["body"].replace(b" ", b"")
+    assert len(results[0]["snippet"]) == 1250
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("session_id", "merged", "fetch_module"),
+    [
+        ("eval-search-w-base-case-1", False, "strands_harness.tools.web_fetch"),
+        ("eval-search-w-p-long-case-1", True, "strands_harness.tools.web_fetch"),
+        ("eval-search-w-p-read-case-1", True, "strandly.tools.context_fetch"),
+        ("someone-else", True, "strands_harness.tools.web_fetch"),
+    ],
+)
+async def test_search_eval_legs_pick_their_tools(tmp_path, session_id, merged, fetch_module):
+    agent = await build_agent(
+        Config(values={"STRANDLY_PERPLEXITY_API_KEY": "k"}),
+        RuntimeContext(cwd=str(tmp_path), session_id=session_id),
+        model=BEDROCK_MODEL,
+    )
+    registry = agent.tool_registry.registry
+    assert (
+        "two independent web indexes" in registry["web_search"].tool_spec["description"]
+    ) is merged
+    assert registry["web_fetch"]._tool_func.__module__ == fetch_module
+
+
+@pytest.mark.asyncio
+async def test_context_fetch_falls_back_to_curl(monkeypatch):
+    from strandly.tools import context_fetch as cf
+
+    real = httpx.AsyncClient
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"results": [{"status": {"type": "blocked"}}]})
+    )
+    monkeypatch.setattr(cf.httpx, "AsyncClient", lambda **kw: real(transport=transport, **kw))
+    curl: list[str] = []
+
+    async def fake_curl(sandbox: Any, url: str, transport: str) -> tuple[str, str]:
+        curl.append(url)
+        return url, "page text"
+
+    monkeypatch.setattr(cf, "_fetch_text", fake_curl)
+    tool = cf.make_context_web_fetch("k")
+
+    class _Ctx:
+        class agent:
+            sandbox = None
+
+    assert await tool._tool_func(url="https://example.com/x", tool_context=_Ctx()) == "page text"
+    assert curl == ["https://example.com/x"]
